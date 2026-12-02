@@ -158,7 +158,7 @@ namespace RemarkableSync.OnenoteAddin
 
                     Progress<string> progress = new Progress<string>((string updateText) =>
                     {
-                        lblInfo.Invoke((Action)(() => lblInfo.Text = $"Getting document list:\n{updateText}"));
+                        SetInfoSafe($"Getting document list:\n{updateText}");
                     });
                     rootItems = await _rmDataSource.GetItemHierarchy(_cancellationSource.Token, progress);
                 });
@@ -188,7 +188,7 @@ namespace RemarkableSync.OnenoteAddin
             {
                 Progress<string> progress = new Progress<string>((string updateText) =>
                 {
-                    lblInfo.Invoke((Action)(() => lblInfo.Text = $"Downloading \"{rmTreeNode.VisibleName}\"...\n{updateText}"));
+                    SetInfoSafe($"Downloading \"{rmTreeNode.VisibleName}\"...\n{updateText}");
                 });
                 using (RmDocument doc = await _rmDataSource.DownloadDocument(rmTreeNode.ID, t, progress))
                 {
@@ -201,6 +201,24 @@ namespace RemarkableSync.OnenoteAddin
                         Logger.Debug("Selection received");
                     }
                 }
+            }
+        }
+
+        // Progress can arrive from a worker thread before the window exists (e.g. when the
+        // document list comes straight from cache); Invoke would then throw and kill the add-in.
+        private void SetInfoSafe(string text)
+        {
+            if (lblInfo.IsDisposed || !lblInfo.IsHandleCreated)
+            {
+                return;
+            }
+            try
+            {
+                lblInfo.BeginInvoke((Action)(() => lblInfo.Text = text));
+            }
+            catch (InvalidOperationException)
+            {
+                // window closing
             }
         }
 
@@ -409,7 +427,7 @@ namespace RemarkableSync.OnenoteAddin
 
             Progress<string> progress = new Progress<string>((string updateText) =>
             {
-                lblInfo.Invoke((Action)(() => lblInfo.Text = $"Downloading \"{item.VissibleName}\"...\n{updateText}"));
+                SetInfoSafe($"Downloading \"{item.VissibleName}\"...\n{updateText}");
             });
 
             using (RmDocument doc = await _rmDataSource.DownloadDocument(item.ID, _cancellationSource.Token, progress))

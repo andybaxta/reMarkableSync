@@ -235,11 +235,15 @@ namespace RemarkableSync.OnenoteAddin
 			{
 				try
 				{
-					var window = new Sync.MainWindow(OpenClassicImport, OpenClassicSettings);
-					if (ownerHandle != IntPtr.Zero)
+					System.Windows.Threading.Dispatcher.CurrentDispatcher.UnhandledException += (s, e) =>
 					{
-						new System.Windows.Interop.WindowInteropHelper(window).Owner = ownerHandle;
-					}
+						Logger.Error($"reMarkable Sync window error: {e.Exception}");
+						MessageBox.Show(e.Exception.Message, "reMarkable Sync");
+						e.Handled = true;
+					};
+					var window = new Sync.MainWindow(OpenClassicImport, OpenClassicSettings);
+					// Deliberately not owned by OneNote's window: a cross-process owner links the two
+					// UI threads' input queues, so a stall in either can freeze both.
 					window.Closed += (s, e) => window.Dispatcher.InvokeShutdown();
 					_mainWindow = window;
 					window.Show();
