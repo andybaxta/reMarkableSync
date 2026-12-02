@@ -1,6 +1,18 @@
 # reMarkable OneNote Addin
 This is a OneNote AddIn for importing digitized notes from the reMarkable tablet.
 
+## Two-way sync (December 2026)
+Click **reMarkable Sync** on the reMarkable ribbon tab to open the sync window.
+
+* **Sync** – add rules that link a reMarkable folder (optionally with its subfolders) to a OneNote section. While OneNote is open, the add-in checks the reMarkable cloud on a timer (default every 5 minutes) or when you click **Sync now**. Each notebook becomes one OneNote page, as native ink with typed text in place. When a notebook changes on the tablet its page is updated in place: only the content the sync added is replaced, so anything you typed onto the page in OneNote stays. Pages you delete in OneNote stay deleted until that notebook changes again. Nothing is ever deleted on the tablet.
+* **Browse & import** – search the tablet and import any notebook once into the section you are looking at. The classic MyScript import is still available from here and from the ribbon.
+* **Send to reMarkable** – send the current OneNote page (or section) to the tablet as a PDF, into a folder you choose (the window can create a "From OneNote" folder). Write on it on the tablet and, at the next sync, your annotations are added to the original OneNote page under an "Annotations from reMarkable" heading.
+* **Activity** – what the sync has done, newest first. **Settings** – link the tablet, imported page size, classic options.
+
+Limitations: for PDFs and ebooks on the tablet, only your handwriting and highlights are synced, not the PDF's own pages. Documents in a format the add-in cannot read are skipped and retried only when they change.
+
+Writing to the cloud uses the same protocol as [ddvk/rmapi](https://github.com/ddvk/rmapi). Every upload logs the previous cloud root hash in the add-in log; pointing the root back at that hash undoes the upload.
+
 ## Fork changes (December 2026)
 This fork brings the add-in back to working order against the current reMarkable cloud and adds a native-ink import. See [CHANGELOG.md](CHANGELOG.md) for detail.
 

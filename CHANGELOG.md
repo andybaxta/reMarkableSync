@@ -1,5 +1,19 @@
 # Changelog
 
+## 4.2.0 (unreleased, fork)
+
+### Added
+- **Automatic reMarkable → OneNote sync**: folder → section rules, background timer and Sync now, per-notebook cloud hash so only changed notebooks are re-rendered, pages updated in place replacing only the objects the sync added. Sync state in `%LOCALAPPDATA%\remarkableSync\sync-state.json`.
+- **Send to reMarkable**: current page or section published as PDF and uploaded through the sync15 write path (content-addressed blobs, schema-3 document index, schema-4 root sorted by id, generation-checked root update with retries). Annotations made on the tablet come back onto the original page.
+- Create folders on the tablet from OneNote.
+- **New reMarkable Sync window** (WPF): Sync, Browse & import (with search), Send, Activity, Settings. Ribbon: reMarkable Sync, Sync now, Send page; classic Fetch and Settings kept.
+
+### Fixed
+- Target section is taken from the active OneNote window (falls back to Quick Notes); hierarchy XML is read with its own namespace, which found no notebooks on current OneNote and broke page titles.
+- Classic Fetch dialog could crash the add-in when progress arrived before its window existed, leaving OneNote's ribbon dead and OneNote unable to close. Background errors are now logged instead of terminating the add-in.
+- One-time codes are trimmed and no longer written to the log; clearer "not linked" message pointing to my.remarkable.com/device/browser/connect.
+- Documents that fail to sync are not retried every cycle, only when they change.
+
 ## 4.1.0 (unreleased, fork)
 
 ### Fixed

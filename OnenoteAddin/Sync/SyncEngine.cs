@@ -145,7 +145,24 @@ namespace RemarkableSync.OnenoteAddin.Sync
                         {
                             failed++;
                             Logger.Error($"Sync of {doc.ID} failed: {err}");
-                            Log(state, $"Could not sync “{doc.VissibleName}”: {err.Message}", "error");
+                            Log(state, $"Could not sync “{doc.VissibleName}”: {err.Message}. It will be retried when it changes on the tablet.", "error");
+                            if (record == null || string.IsNullOrEmpty(record.PageId))
+                            {
+                                // Remember the failure so it is not retried (and logged) every few minutes;
+                                // a change on the tablet gives it a new hash and another try.
+                                lock (state)
+                                {
+                                    state.Docs[doc.ID] = new SyncedDoc
+                                    {
+                                        RmDocId = doc.ID,
+                                        Name = doc.VissibleName,
+                                        Hash = hash,
+                                        LastSynced = DateTime.Now,
+                                        Kind = "failed"
+                                    };
+                                }
+                                state.Save();
+                            }
                         }
                     }
                 }
