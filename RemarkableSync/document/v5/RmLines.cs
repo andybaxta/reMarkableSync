@@ -147,6 +147,39 @@ namespace RemarkableSync.document.v5
 
             return Tuple.Create(strokeGroup, bound);
         }
+
+        public PageInk GetInk()
+        {
+            var ink = new PageInk { Width = RmConstants.X_MAX, Height = RmConstants.Y_MAX };
+            foreach (RmLayer rmLayer in Objects)
+            {
+                foreach (RmStroke rmStroke in rmLayer.Objects)
+                {
+                    if (!InkStroke.IsDrawingTool(rmStroke.Pen) || rmStroke.Objects.Count == 0)
+                    {
+                        continue;
+                    }
+                    var stroke = new InkStroke
+                    {
+                        Pen = rmStroke.Pen,
+                        Color = rmStroke.Colour,
+                        ThicknessScale = rmStroke.Width
+                    };
+                    foreach (RmSegment rmSegment in rmStroke.Objects)
+                    {
+                        stroke.Points.Add(new InkPoint(rmSegment.X, rmSegment.Y, rmSegment.Width, rmSegment.Pressure));
+                    }
+                    ink.Strokes.Add(stroke);
+                }
+            }
+            return ink;
+        }
+
+        // v5 files have no typed text
+        public PageText GetTypedText()
+        {
+            return null;
+        }
     }
 
     class RmLayer : ByteableList

@@ -160,32 +160,57 @@ namespace RemarkableSync.document
             return ReadDouble();
         }
 
+        public long BytesRemaining
+        {
+            get { return BaseStream.Length - BaseStream.Position; }
+        }
+
+        /** Read a tagged CRDT id, or return null if that tag is not next. */
+        public CrdtId ReadTaggedIdOptional(int index)
+        {
+            return CheckTag(index, TagType.ID) ? ReadTaggedId(index) : null;
+        }
+
+        /**
+         * Read an optional tagged colour, packed little-endian as BGRA in a uint32.
+         * Returns ARGB (0xAARRGGBB) or null if the tag is not present.
+         */
+        public uint? ReadTaggedArgbOptional(int index)
+        {
+            if (!CheckTag(index, TagType.Byte4))
+            {
+                return null;
+            }
+            ReadTag(index, TagType.Byte4);
+            return ReadUInt32();
+        }
+
+        // Length is a byte count of UTF-8 data, so read bytes and decode rather than ReadChars().
+        private static String ReadUtf8(TaggedBinaryReader subBlock)
+        {
+            int length = subBlock.ReadVarUint();
+            bool is_ascii = subBlock.ReadBoolean();
+            return Encoding.UTF8.GetString(subBlock.ReadBytes(length));
+        }
+
         public String ReadString(int index)
         {
             using (TaggedBinaryReader subBlock = GetSubBlockAsBinaryReader(index))
             {
-                int length = subBlock.ReadVarUint();
-                bool is_ascii = subBlock.ReadBoolean();
-
-                return new String(subBlock.ReadChars(length));
+                return ReadUtf8(subBlock);
             }
         }
 
         public (String, int) ReadStringWithFormat(int index)
         {
             using(TaggedBinaryReader subBlock = GetSubBlockAsBinaryReader(index)){
-                int length = subBlock.ReadVarUint();
-                bool is_ascii = subBlock.ReadBoolean();
-
-                String s = new String(subBlock.ReadChars(length));
+                String s = ReadUtf8(subBlock);
                 int format = -1;
-                try
+                if (subBlock.CheckTag(2, TagType.Byte4))
                 {
                     format = subBlock.ReadTaggedUInt32(2);
-                }catch (Exception e){
-                    
                 }
-                
+
                 return (s, format);
             }            
         }

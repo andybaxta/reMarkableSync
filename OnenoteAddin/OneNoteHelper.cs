@@ -1,4 +1,6 @@
 ﻿using Microsoft.Office.Interop.OneNote;
+using RemarkableSync.document;
+using RemarkableSync.document.v6.SceneItems;
 using System;
 using System.Collections.Generic;
 using System.Drawing;
@@ -6,6 +8,8 @@ using System.Drawing.Imaging;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Net;
+using System.Text;
 using System.Xml.Linq;
 
 namespace RemarkableSync.OnenoteAddin
@@ -156,6 +160,242 @@ namespace RemarkableSync.OnenoteAddin
             AppendImage(pageDoc, image, zoom, yPos);
 
             _application.UpdatePageContent(pageDoc.ToString(), DateTime.MinValue, XMLSchema.xs2013);
+        }
+
+        /**
+         * Adds one reMarkable page as native OneNote ink, with any typed text placed where it
+         * sits on the tablet. Strokes and text share one coordinate space, so they line up.
+         * If OneNote refuses the ink, the page is added as an image instead so nothing is lost.
+         *
+         * zoom: OneNote points per reMarkable pixel.
+         * Returns false if the ink was rejected and the image fallback was used.
+         */
+        public bool AppendPageInk(string pageId, PageInk ink, PageText text, double zoom, Func<Bitmap> fallbackImage)
+        {
+            string xml;
+            _application.GetPageContent(pageId, out xml, PageInfo.piAll, XMLSchema.xs2013);
+            var pageDoc = XDocument.Parse(xml);
+            var ns = pageDoc.Root.Name.Namespace;
+            int yOrigin = GetBottomContentYPos(pageDoc);
+            if (yOrigin > PageYOffset)
+            {
+                yOrigin += ImageGap; // separate successive reMarkable pages
+            }
+
+            var added = new List<XElement>();
+            double bottom = yOrigin;
+            bool hasText = text != null && !text.IsEmpty;
+            InkSerializer.InkDrawingData drawing = InkSerializer.Build(ink, zoom);
+
+            // Ink and text share the tablet's coordinates, which can go negative (writing above
+            // the top edge, or left of it on wide pages). Shift both by the same amount so the
+            // topmost/leftmost item starts at the origin and the layout is preserved.
+            double minX = 0, minY = 0;
+            if (drawing != null)
+            {
+                minX = Math.Min(minX, drawing.X);
+                minY = Math.Min(minY, drawing.Y);
+            }
+            if (hasText)
+            {
+                minX = Math.Min(minX, text.X * zoom);
+                minY = Math.Min(minY, text.Y * zoom);
+            }
+            double originX = PageXOffset - minX;
+            double originY = yOrigin - minY;
+
+            if (hasText)
+            {
+                double width = Math.Max(text.Width * zoom, 200);
+                double x = originX + text.X * zoom;
+                double y = originY + text.Y * zoom;
+                added.Add(BuildTextOutline(ns, text, x, y, width));
+                bottom = Math.Max(bottom, y + EstimateTextHeight(text, width));
+            }
+
+            if (drawing != null)
+            {
+                XElement inkEl = new XElement(ns + "InkDrawing",
+                    new XElement(ns + "Position",
+                        new XAttribute("x", Fmt(originX + drawing.X)),
+                        new XAttribute("y", Fmt(originY + drawing.Y))),
+                    new XElement(ns + "Size",
+                        new XAttribute("width", Fmt(drawing.Width)),
+                        new XAttribute("height", Fmt(drawing.Height))),
+                    new XElement(ns + "Data", Convert.ToBase64String(drawing.Isf)));
+                added.Add(inkEl);
+                bottom = Math.Max(bottom, originY + drawing.Y + drawing.Height);
+                Logger.Debug($"Ink drawing: {drawing.StrokeCount} strokes, {drawing.Isf.Length} bytes ISF, {drawing.Width:F0}x{drawing.Height:F0}pt");
+            }
+
+            if (added.Count == 0)
+            {
+                return true;
+            }
+
+            foreach (var el in added)
+            {
+                pageDoc.Root.Add(el);
+            }
+
+            try
+            {
+                _application.UpdatePageContent(pageDoc.ToString(), DateTime.MinValue, XMLSchema.xs2013);
+                return true;
+            }
+            catch (Exception err)
+            {
+                if (drawing == null || fallbackImage == null)
+                {
+                    throw;
+                }
+                Logger.Error($"OneNote rejected the ink drawing ({err.Message}); falling back to an image.");
+            }
+
+            // Fallback: same page content, image instead of ink
+            _application.GetPageContent(pageId, out xml, PageInfo.piAll, XMLSchema.xs2013);
+            pageDoc = XDocument.Parse(xml);
+            int yPos = GetBottomContentYPos(pageDoc);
+            if (text != null && !text.IsEmpty)
+            {
+                pageDoc.Root.Add(BuildTextOutline(ns, text, PageXOffset, yPos, Math.Max(text.Width * zoom, 200)));
+                yPos += (int)Math.Ceiling(EstimateTextHeight(text, Math.Max(text.Width * zoom, 200))) + ImageGap;
+            }
+            using (Bitmap image = fallbackImage())
+            {
+                AppendImage(pageDoc, image, zoom, yPos);
+            }
+            _application.UpdatePageContent(pageDoc.ToString(), DateTime.MinValue, XMLSchema.xs2013);
+            return false;
+        }
+
+        /**
+         * Appends typed text below the existing page content (used by the text and image modes,
+         * where there is no ink to line it up with).
+         */
+        public void AppendTypedText(string pageId, PageText text)
+        {
+            if (text == null || text.IsEmpty)
+            {
+                return;
+            }
+            string xml;
+            _application.GetPageContent(pageId, out xml, PageInfo.piAll, XMLSchema.xs2013);
+            var pageDoc = XDocument.Parse(xml);
+            var ns = pageDoc.Root.Name.Namespace;
+            // If everything on the page so far is auto-placed (MyScript text outlines), let
+            // OneNote flow this outline too; otherwise put it below the positioned content.
+            bool anyPositioned = pageDoc.Root.Elements()
+                .Where(el => PageObjectNames.Contains(el.Name.LocalName))
+                .Any(el => el.Element(ns + PositionElementName) != null);
+            XElement outline = BuildTextOutline(ns, text, PageXOffset, GetBottomContentYPos(pageDoc) + 10, 480);
+            if (!anyPositioned)
+            {
+                outline.Element(ns + PositionElementName)?.Remove();
+                outline.Element(ns + SizeElementName)?.Remove();
+            }
+            pageDoc.Root.Add(outline);
+            _application.UpdatePageContent(pageDoc.ToString(), DateTime.MinValue, XMLSchema.xs2013);
+        }
+
+        private const double BodyFontSize = 11.0;
+        private const double HeadingFontSize = 16.0;
+
+        private XElement BuildTextOutline(XNamespace ns, PageText text, double x, double y, double width)
+        {
+            XElement oeChildren = new XElement(ns + "OEChildren");
+            XElement lastTopLevel = null;
+
+            foreach (TextParagraph paragraph in text.Paragraphs)
+            {
+                XElement oe = new XElement(ns + "OE");
+                bool bullet = paragraph.Style == ParagraphStyle.BULLET || paragraph.Style == ParagraphStyle.BULLET2;
+                if (bullet)
+                {
+                    // List must precede T in the OE content model
+                    oe.Add(new XElement(ns + "List",
+                        new XElement(ns + "Bullet",
+                            new XAttribute("bullet", paragraph.Style == ParagraphStyle.BULLET2 ? "3" : "2"),
+                            new XAttribute("fontSize", Fmt(BodyFontSize)))));
+                }
+                oe.Add(new XElement(ns + "T", new XCData(ParagraphHtml(paragraph))));
+
+                if (paragraph.Style == ParagraphStyle.BULLET2 && lastTopLevel != null)
+                {
+                    XElement children = lastTopLevel.Element(ns + "OEChildren");
+                    if (children == null)
+                    {
+                        children = new XElement(ns + "OEChildren");
+                        lastTopLevel.Add(children);
+                    }
+                    children.Add(oe);
+                }
+                else
+                {
+                    oeChildren.Add(oe);
+                    lastTopLevel = oe;
+                }
+            }
+
+            return new XElement(ns + "Outline",
+                new XElement(ns + "Position", new XAttribute("x", Fmt(x)), new XAttribute("y", Fmt(y))),
+                new XElement(ns + "Size",
+                    new XAttribute("width", Fmt(width)),
+                    new XAttribute("height", Fmt(EstimateTextHeight(text, width))),
+                    new XAttribute("isSetByUser", "true")),
+                oeChildren);
+        }
+
+        private static string ParagraphHtml(TextParagraph paragraph)
+        {
+            var sb = new StringBuilder();
+            switch (paragraph.Style)
+            {
+                case ParagraphStyle.CHECKBOX:
+                    sb.Append("\u2610 ");
+                    break;
+                case ParagraphStyle.CHECKBOX_CHECKED:
+                    sb.Append("\u2611 ");
+                    break;
+            }
+
+            bool heading = paragraph.Style == ParagraphStyle.HEADING;
+            bool boldLine = paragraph.Style == ParagraphStyle.BOLD;
+            foreach (TextSpan span in paragraph.Spans)
+            {
+                var styles = new List<string>();
+                if (span.Bold || heading || boldLine) styles.Add("font-weight:bold");
+                if (span.Italic) styles.Add("font-style:italic");
+                if (heading) styles.Add($"font-size:{Fmt(HeadingFontSize)}pt");
+                string encoded = WebUtility.HtmlEncode(span.Text);
+                if (styles.Count > 0)
+                {
+                    sb.Append($"<span style='{string.Join(";", styles)}'>{encoded}</span>");
+                }
+                else
+                {
+                    sb.Append(encoded);
+                }
+            }
+            return sb.ToString();
+        }
+
+        private static double EstimateTextHeight(PageText text, double width)
+        {
+            double height = 0;
+            foreach (TextParagraph paragraph in text.Paragraphs)
+            {
+                double size = paragraph.Style == ParagraphStyle.HEADING ? HeadingFontSize : BodyFontSize;
+                double charsPerLine = Math.Max(10, width / (size * 0.5));
+                int lines = Math.Max(1, (int)Math.Ceiling(paragraph.PlainText.Length / charsPerLine));
+                height += lines * size * 1.4;
+            }
+            return Math.Max(height, BodyFontSize * 1.4);
+        }
+
+        private static string Fmt(double value)
+        {
+            return value.ToString("0.##", CultureInfo.InvariantCulture);
         }
 
         private int AppendImage(XDocument pageDoc, Bitmap bitmap, double zoom, int yPos)

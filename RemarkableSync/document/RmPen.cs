@@ -35,5 +35,6 @@ namespace RemarkableSync.document
         PENCIL_2 = 14,
         SELECTION_BRUSH_1 = 10,
         SELECTION_BRUSH_2 = 11,
+        SHADER = 23,
     }
 }

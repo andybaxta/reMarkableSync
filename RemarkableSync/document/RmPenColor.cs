@@ -16,6 +16,12 @@ namespace RemarkableSync.document
         PINK = 5,
         BLUE = 6,
         RED = 7,
-        GRAY_OVERLAP = 8
+        GRAY_OVERLAP = 8,
+        // All highlight colours share this value; the real colour is in RmLine.argb
+        HIGHLIGHT = 9,
+        GREEN_2 = 10,
+        CYAN = 11,
+        MAGENTA = 12,
+        YELLOW_2 = 13
     }
 }
