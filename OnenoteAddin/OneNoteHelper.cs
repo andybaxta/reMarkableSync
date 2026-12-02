@@ -44,48 +44,84 @@ namespace RemarkableSync.OnenoteAddin
 
         public string GetCurrentNotebookId()
         {
+            try
+            {
+                string id = _application.Windows.CurrentWindow?.CurrentNotebookId;
+                if (!string.IsNullOrEmpty(id))
+                {
+                    return id;
+                }
+            }
+            catch (Exception err)
+            {
+                Logger.Debug($"Current window notebook lookup failed: {err.Message}");
+            }
+
             string xmlHierarchy;
             _application.GetHierarchy(null, HierarchyScope.hsNotebooks, out xmlHierarchy, XMLSchema.xs2013);
-
             XDocument hierachyDocument = XDocument.Parse(xmlHierarchy);
-            var currentNoteBooks = from notebookNode in hierachyDocument.Descendants(_ns + "Notebook")
-                                   where notebookNode.Attribute("isCurrentlyViewed")?.Value == "true"
-                                   select notebookNode;
-
-            if (currentNoteBooks.Count() > 0)
-            {
-                return currentNoteBooks.ElementAt(0).Attribute("ID")?.Value ?? null;
-            }
-            else
+            XNamespace ns = hierachyDocument.Root.Name.Namespace;
+            var current = hierachyDocument.Descendants(ns + "Notebook")
+                .FirstOrDefault(n => n.Attribute("isCurrentlyViewed")?.Value == "true");
+            if (current == null)
             {
                 Logger.Debug("No notebook found as current");
-                return null;
             }
+            return current?.Attribute("ID")?.Value;
         }
 
+        /**
+         * The section the user is looking at. Asks the active OneNote window first (reliable),
+         * then the hierarchy's isCurrentlyViewed flag, and finally falls back to the Quick Notes
+         * (unfiled notes) section so an import never fails just because nothing is "current".
+         */
         public string GetCurrentSectionId()
         {
-            string currentNoteBookId = GetCurrentNotebookId();
-            if (currentNoteBookId == null)
+            try
             {
-                return null;
+                string id = _application.Windows.CurrentWindow?.CurrentSectionId;
+                if (!string.IsNullOrEmpty(id))
+                {
+                    Logger.Debug("Using section from current OneNote window");
+                    return id;
+                }
+            }
+            catch (Exception err)
+            {
+                Logger.Debug($"Current window section lookup failed: {err.Message}");
             }
 
-            string xmlHierarchy;
-            _application.GetHierarchy(currentNoteBookId, HierarchyScope.hsSections, out xmlHierarchy, XMLSchema.xs2013);
-
-            XDocument hierachyDocument = XDocument.Parse(xmlHierarchy);
-            var currentSection = from sectionNode in hierachyDocument.Descendants(_ns + "Section")
-                                 where sectionNode.Attribute("isCurrentlyViewed")?.Value == "true"
-                                 select sectionNode;
-
-            if (currentSection.Count() > 0)
+            try
             {
-                return currentSection.ElementAt(0).Attribute("ID")?.Value ?? null;
+                string xmlHierarchy;
+                _application.GetHierarchy(null, HierarchyScope.hsSections, out xmlHierarchy, XMLSchema.xs2013);
+                XDocument hierachyDocument = XDocument.Parse(xmlHierarchy);
+                XNamespace ns = hierachyDocument.Root.Name.Namespace;
+                var current = hierachyDocument.Descendants(ns + "Section")
+                    .FirstOrDefault(s => s.Attribute("isCurrentlyViewed")?.Value == "true");
+                if (current != null)
+                {
+                    Logger.Debug("Using section flagged as currently viewed");
+                    return current.Attribute("ID")?.Value;
+                }
             }
-            else
+            catch (Exception err)
             {
-                Logger.Debug("No section found as current");
+                Logger.Debug($"Hierarchy section lookup failed: {err.Message}");
+            }
+
+            try
+            {
+                string unfiledPath;
+                _application.GetSpecialLocation(SpecialLocation.slUnfiledNotesSection, out unfiledPath);
+                string unfiledId;
+                _application.OpenHierarchy(unfiledPath, null, out unfiledId, CreateFileType.cftSection);
+                Logger.Debug("No current section; using Quick Notes");
+                return unfiledId;
+            }
+            catch (Exception err)
+            {
+                Logger.Error($"Could not find any section to import into: {err.Message}");
                 return null;
             }
         }
@@ -99,7 +135,7 @@ namespace RemarkableSync.OnenoteAddin
             string xml;
             _application.GetPageContent(pageId, out xml, PageInfo.piAll, XMLSchema.xs2013);
             var doc = XDocument.Parse(xml);
-            var title = doc.Descendants(_ns + "T").First();
+            var title = doc.Descendants(doc.Root.Name.Namespace + "T").First();
             title.Value = pageName;
 
             // Update the page
