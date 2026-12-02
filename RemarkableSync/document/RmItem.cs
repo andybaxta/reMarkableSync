@@ -25,6 +25,8 @@ namespace RemarkableSync.document
         public int CurrentPage { get; set; }
         public bool Bookmarked { get; set; }
         public string Parent { get; set; }
+        /** Content hash from the cloud index; changes whenever the document changes. */
+        public string Hash { get; set; }
 
         public List<RmItem> Children { get; set; }
 

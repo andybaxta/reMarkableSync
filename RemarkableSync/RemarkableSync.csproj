@@ -124,6 +124,8 @@
     <Compile Include="MyScript\MyScriptResult.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="RmCloudDataSource.cs" />
+    <Compile Include="RmCloudWriter.cs" />
+    <Compile Include="Sync\SyncState.cs" />
     <Compile Include="RmCloudV1DownloadedDoc.cs" />
     <Compile Include="RmLocalDoc.cs" />
     <Compile Include="RmCloudV2DownloadedDoc.cs" />

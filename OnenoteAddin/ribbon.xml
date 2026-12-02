@@ -1,18 +1,27 @@
-﻿<?xml version="1.0" encoding="utf-8" ?>
+<?xml version="1.0" encoding="utf-8" ?>
 <customUI xmlns="http://schemas.microsoft.com/office/2006/01/customui" loadImage="GetImage">
   <ribbon>
     <tabs>
-      <!--
-      <tab idMso="TabHome">
-        <group id="groupVanillaAddIn" label="VanillaAddIn">
-          <button id="buttonVanillaAddIn" label="VanillaAddIn" size="large" screentip="VanillaAddIn" onAction="VanillaAddInButtonClicked" image="Logo.png"/>
-        </group>
-      </tab>
-      -->
       <tab id="tabRemarkable" label="reMarkable">
         <group id="groupRemarkableSync" label="Sync">
-          <button id="buttonSettings" label="Settings" size="large" screentip="Settings" onAction="onSettingsClicked" image="Settings"/>
-          <button id="buttonDownload" label="Fetch" size="large" screentip="Download from Remarkable" onAction="onDownloadButtonClicked" image="DownloadDoc"/>
+          <button id="buttonOpen" label="reMarkable Sync" size="large"
+                  screentip="Open reMarkable Sync"
+                  supertip="Sync rules, browse and import, send pages, activity and settings."
+                  onAction="onOpenClicked" image="DownloadDoc"/>
+          <button id="buttonSyncNow" label="Sync now" size="large"
+                  screentip="Sync now"
+                  supertip="Bring changes from your reMarkable into OneNote now."
+                  onAction="onSyncNowClicked" imageMso="Refresh"/>
+        </group>
+        <group id="groupRemarkableSend" label="Send">
+          <button id="buttonSendPage" label="Send page" size="large"
+                  screentip="Send this page to reMarkable"
+                  supertip="Sends the current page to your reMarkable as a PDF. Annotations you make on the tablet come back to this page at the next sync."
+                  onAction="onSendPageClicked" imageMso="FileSaveAsPdfOrXps"/>
+        </group>
+        <group id="groupRemarkableClassic" label="Classic">
+          <button id="buttonDownload" label="Fetch" size="normal" screentip="Classic import dialog (includes MyScript text recognition)" onAction="onDownloadButtonClicked" image="DownloadDoc"/>
+          <button id="buttonSettings" label="Settings" size="normal" screentip="Classic settings (MyScript keys, USB connection)" onAction="onSettingsClicked" image="Settings"/>
         </group>
       </tab>
     </tabs>

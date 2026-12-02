@@ -463,6 +463,163 @@ namespace RemarkableSync.OnenoteAddin
             return (yPos + height);
         }
 
+        // ------------------------------------------------------------------
+        // Sync support
+        // ------------------------------------------------------------------
+
+        public class SectionInfo
+        {
+            public string Id { get; set; }
+            public string Name { get; set; }
+            /** "Notebook › Group › Section" */
+            public string Path { get; set; }
+            public override string ToString() { return Path; }
+        }
+
+        public string GetCurrentPageId()
+        {
+            try
+            {
+                return _application.Windows.CurrentWindow?.CurrentPageId;
+            }
+            catch (Exception err)
+            {
+                Logger.Debug($"Current page lookup failed: {err.Message}");
+                return null;
+            }
+        }
+
+        public bool PageExists(string pageId)
+        {
+            if (string.IsNullOrEmpty(pageId))
+            {
+                return false;
+            }
+            try
+            {
+                string xml;
+                _application.GetPageContent(pageId, out xml, PageInfo.piBasic, XMLSchema.xs2013);
+                var doc = XDocument.Parse(xml);
+                return doc.Root.Attribute("isInRecycleBin")?.Value != "true";
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        /** objectIDs of the page-level objects (outlines, images, ink) currently on the page. */
+        public HashSet<string> GetPageObjectIds(string pageId)
+        {
+            string xml;
+            _application.GetPageContent(pageId, out xml, PageInfo.piBasic, XMLSchema.xs2013);
+            var doc = XDocument.Parse(xml);
+            return new HashSet<string>(doc.Root.Elements()
+                .Where(el => PageObjectNames.Contains(el.Name.LocalName))
+                .Select(el => el.Attribute("objectID")?.Value)
+                .Where(id => !string.IsNullOrEmpty(id)));
+        }
+
+        public void DeletePageObjects(string pageId, IEnumerable<string> objectIds)
+        {
+            foreach (string objectId in objectIds)
+            {
+                try
+                {
+                    _application.DeletePageContent(pageId, objectId);
+                }
+                catch (Exception err)
+                {
+                    // Already removed by the user: nothing to do.
+                    Logger.Debug($"Could not delete object {objectId}: {err.Message}");
+                }
+            }
+        }
+
+        public string GetPageTitle(string pageId)
+        {
+            string xml;
+            _application.GetPageContent(pageId, out xml, PageInfo.piBasic, XMLSchema.xs2013);
+            var doc = XDocument.Parse(xml);
+            return doc.Root.Attribute("name")?.Value ?? "";
+        }
+
+        public void SetPageTitle(string pageId, string title)
+        {
+            string xml;
+            _application.GetPageContent(pageId, out xml, PageInfo.piBasic, XMLSchema.xs2013);
+            var doc = XDocument.Parse(xml);
+            var t = doc.Descendants(doc.Root.Name.Namespace + "T").FirstOrDefault();
+            if (t == null || t.Value == title)
+            {
+                return;
+            }
+            t.ReplaceNodes(new XCData(title));
+            _application.UpdatePageContent(doc.ToString(), DateTime.MinValue, XMLSchema.xs2013);
+        }
+
+        /** Every section in every open notebook (excluding recycle bins), with a readable path. */
+        public List<SectionInfo> GetSections()
+        {
+            string xml;
+            _application.GetHierarchy(null, HierarchyScope.hsSections, out xml, XMLSchema.xs2013);
+            var doc = XDocument.Parse(xml);
+            var ns = doc.Root.Name.Namespace;
+            var result = new List<SectionInfo>();
+
+            void Walk(XElement node, string prefix)
+            {
+                foreach (var child in node.Elements())
+                {
+                    string name = child.Attribute("name")?.Value ?? "";
+                    if (child.Name == ns + "SectionGroup")
+                    {
+                        if (child.Attribute("isRecycleBin")?.Value == "true")
+                        {
+                            continue;
+                        }
+                        Walk(child, prefix + name + " › ");
+                    }
+                    else if (child.Name == ns + "Section")
+                    {
+                        if (child.Attribute("isInRecycleBin")?.Value == "true" || child.Attribute("locked")?.Value == "true")
+                        {
+                            continue;
+                        }
+                        result.Add(new SectionInfo { Id = child.Attribute("ID")?.Value, Name = name, Path = prefix + name });
+                    }
+                }
+            }
+
+            foreach (var notebook in doc.Root.Elements(ns + "Notebook"))
+            {
+                Walk(notebook, (notebook.Attribute("nickname")?.Value ?? notebook.Attribute("name")?.Value ?? "") + " › ");
+            }
+            return result;
+        }
+
+        /** Exports a page or section to PDF. */
+        public void PublishPdf(string hierarchyId, string targetPath)
+        {
+            if (File.Exists(targetPath))
+            {
+                File.Delete(targetPath);
+            }
+            _application.Publish(hierarchyId, targetPath, PublishFormat.pfPDF, "");
+        }
+
+        public void NavigateTo(string pageId)
+        {
+            try
+            {
+                _application.NavigateTo(pageId);
+            }
+            catch (Exception err)
+            {
+                Logger.Debug($"NavigateTo failed: {err.Message}");
+            }
+        }
+
         private void GetNamespace()
         {
             string xml;
