@@ -335,6 +335,16 @@ namespace RemarkableSync.OnenoteAddin
 		[STAThread]
 		static void Main(string[] args)
 		{
+			// Log anything that escapes a background thread. With legacyUnhandledExceptionPolicy
+			// (app.config) such errors no longer terminate the add-in.
+			AppDomain.CurrentDomain.UnhandledException += (s, e) =>
+				Logger.Error($"Unhandled exception (terminating: {e.IsTerminating}): {e.ExceptionObject}");
+			System.Threading.Tasks.TaskScheduler.UnobservedTaskException += (s, e) =>
+			{
+				Logger.Error($"Unobserved task exception: {e.Exception}");
+				e.SetObserved();
+			};
+
 			if (!ProcessArguments(args))
 			{
 				return;

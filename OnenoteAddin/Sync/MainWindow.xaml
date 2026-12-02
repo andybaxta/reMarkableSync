@@ -1,0 +1,399 @@
+<Window x:Class="RemarkableSync.OnenoteAddin.Sync.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="reMarkable Sync" Width="1000" Height="700" MinWidth="860" MinHeight="560"
+        WindowStartupLocation="CenterScreen" Background="#F4F5F7"
+        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="13" Foreground="#1D2330">
+    <Window.Resources>
+        <SolidColorBrush x:Key="Accent" Color="#2F6FED"/>
+        <SolidColorBrush x:Key="AccentDark" Color="#2559C7"/>
+        <SolidColorBrush x:Key="Muted" Color="#6B7280"/>
+        <SolidColorBrush x:Key="Line" Color="#E3E6EA"/>
+        <SolidColorBrush x:Key="Nav" Color="#171B24"/>
+
+        <Style x:Key="Card" TargetType="Border">
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Line}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="20,18"/>
+            <Setter Property="Margin" Value="0,0,0,16"/>
+        </Style>
+        <Style x:Key="H1" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="24"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,4"/>
+        </Style>
+        <Style x:Key="H2" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="15"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+        <Style x:Key="MutedText" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+
+        <Style x:Key="BaseButton" TargetType="Button">
+            <Setter Property="Padding" Value="16,8"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Background" Value="White"/>
+            <Setter Property="Foreground" Value="#1D2330"/>
+            <Setter Property="BorderBrush" Value="#CDD2D9"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="b" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="7" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="b" Property="Opacity" Value="0.88"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter TargetName="b" Property="Opacity" Value="0.45"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Primary" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="{StaticResource Accent}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource Accent}"/>
+            <Setter Property="Foreground" Value="White"/>
+        </Style>
+        <Style x:Key="Secondary" TargetType="Button" BasedOn="{StaticResource BaseButton}"/>
+        <Style x:Key="LinkButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+            <Setter Property="Padding" Value="6,4"/>
+        </Style>
+
+        <Style x:Key="NavItem" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="#C9CED8"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="10,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="b" CornerRadius="8" Padding="14,10" Background="Transparent">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#232937"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="b" Property="Background" Value="#2B3346"/>
+                                <Setter Property="Foreground" Value="White"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="ComboBox">
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="MinHeight" Value="32"/>
+        </Style>
+        <Style TargetType="TextBox">
+            <Setter Property="Padding" Value="8,6"/>
+            <Setter Property="MinHeight" Value="32"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+        <Style TargetType="CheckBox">
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,4"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="230"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- Navigation -->
+        <DockPanel Background="{StaticResource Nav}">
+            <StackPanel DockPanel.Dock="Top" Margin="24,26,20,24">
+                <TextBlock Text="reMarkable" Foreground="White" FontSize="20" FontWeight="SemiBold"/>
+                <TextBlock Text="&#x21C4; OneNote sync" Foreground="#8B93A5" FontSize="13" Margin="0,2,0,0"/>
+            </StackPanel>
+            <Border DockPanel.Dock="Bottom" Margin="14,10,14,18" Padding="12" CornerRadius="8" Background="#20263A">
+                <StackPanel>
+                    <TextBlock Text="STATUS" Foreground="#8B93A5" FontSize="10" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="NavStatus" Text="Starting&#x2026;" Foreground="#E5E8EE" TextWrapping="Wrap" Margin="0,4,0,0"/>
+                </StackPanel>
+            </Border>
+            <StackPanel>
+                <RadioButton x:Name="NavSync" Style="{StaticResource NavItem}" GroupName="nav" IsChecked="True" Checked="Nav_Checked" Tag="0" Content="&#x21BB;   Sync"/>
+                <RadioButton Style="{StaticResource NavItem}" GroupName="nav" Checked="Nav_Checked" Tag="1" Content="&#x2630;   Browse &amp; import"/>
+                <RadioButton Style="{StaticResource NavItem}" GroupName="nav" Checked="Nav_Checked" Tag="2" Content="&#x2197;   Send to reMarkable"/>
+                <RadioButton Style="{StaticResource NavItem}" GroupName="nav" Checked="Nav_Checked" Tag="3" Content="&#x25F7;   Activity"/>
+                <RadioButton Style="{StaticResource NavItem}" GroupName="nav" Checked="Nav_Checked" Tag="4" Content="&#x2699;   Settings"/>
+            </StackPanel>
+        </DockPanel>
+
+        <!-- Pages -->
+        <TabControl x:Name="Pages" Grid.Column="1" BorderThickness="0" Background="Transparent" Padding="0">
+            <TabControl.ItemContainerStyle>
+                <Style TargetType="TabItem">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </Style>
+            </TabControl.ItemContainerStyle>
+
+            <!-- SYNC -->
+            <TabItem>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="32,28,32,16">
+                        <TextBlock Style="{StaticResource H1}" Text="Sync"/>
+                        <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,20"
+                                   Text="Notebooks in the reMarkable folders below are kept up to date in OneNote as real ink. When a notebook changes on the tablet, its OneNote page is updated in place; anything you added to the page in OneNote is kept."/>
+
+                        <Border Style="{StaticResource Card}">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel>
+                                    <TextBlock x:Name="SyncStatusText" FontSize="16" FontWeight="SemiBold" Text="&#x2026;" TextWrapping="Wrap"/>
+                                    <TextBlock x:Name="SyncNextText" Style="{StaticResource MutedText}" Margin="0,4,0,12"/>
+                                    <StackPanel Orientation="Horizontal">
+                                        <CheckBox x:Name="AutoSyncCheck" Content="Sync automatically every" Click="AutoSync_Changed"/>
+                                        <ComboBox x:Name="IntervalCombo" Width="110" Margin="8,0,0,0" SelectionChanged="Interval_Changed"/>
+                                    </StackPanel>
+                                </StackPanel>
+                                <Button Grid.Column="1" x:Name="SyncNowButton" Style="{StaticResource Primary}" Content="Sync now" VerticalAlignment="Top" Click="SyncNow_Click"/>
+                            </Grid>
+                        </Border>
+
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="Sync rules"/>
+                                <TextBlock x:Name="NoRulesText" Style="{StaticResource MutedText}" Margin="0,0,0,10"
+                                           Text="No rules yet. Pick a reMarkable folder and the OneNote section its notebooks should go into."/>
+                                <ItemsControl x:Name="RulesList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1" Padding="0,10">
+                                                <Grid>
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <StackPanel>
+                                                        <TextBlock FontWeight="SemiBold" TextWrapping="Wrap">
+                                                            <Run Text="&#x1F4C1; "/><Run Text="{Binding RmFolderName, Mode=OneWay}"/>
+                                                            <Run Text="   &#x2192;   " Foreground="#6B7280"/>
+                                                            <Run Text="{Binding SectionName, Mode=OneWay}"/>
+                                                        </TextBlock>
+                                                        <TextBlock Style="{StaticResource MutedText}" Text="{Binding Description, Mode=OneWay}" Margin="0,2,0,0"/>
+                                                    </StackPanel>
+                                                    <Button Grid.Column="1" Style="{StaticResource LinkButton}" Content="Remove" Tag="{Binding Id}" Click="RemoveRule_Click"/>
+                                                </Grid>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+
+                                <TextBlock Style="{StaticResource H2}" Text="Add a rule" Margin="0,18,0,8"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <StackPanel>
+                                        <TextBlock Style="{StaticResource MutedText}" Text="reMarkable folder" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="RuleFolderCombo" DisplayMemberPath="Path"/>
+                                    </StackPanel>
+                                    <TextBlock Grid.Column="1" Text="&#x2192;" FontSize="18" Foreground="#6B7280" VerticalAlignment="Bottom" Margin="14,0,14,6"/>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Style="{StaticResource MutedText}" Text="OneNote section" Margin="0,0,0,4"/>
+                                        <ComboBox x:Name="RuleSectionCombo" DisplayMemberPath="Path"/>
+                                    </StackPanel>
+                                </Grid>
+                                <DockPanel Margin="0,12,0,0">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Add rule" Click="AddRule_Click"/>
+                                    <CheckBox x:Name="RuleSubfoldersCheck" Content="Include notebooks in subfolders" IsChecked="True"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- BROWSE -->
+            <TabItem>
+                <Grid Margin="32,28,32,24">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <StackPanel>
+                        <TextBlock Style="{StaticResource H1}" Text="Browse &amp; import"/>
+                        <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,16" Text="Import any notebook once into the OneNote section you are looking at."/>
+                    </StackPanel>
+                    <DockPanel Grid.Row="1" Margin="0,0,0,12">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Refresh" Margin="8,0,0,0" Click="Refresh_Click"/>
+                        <TextBox x:Name="SearchBox" TextChanged="Search_Changed" ToolTip="Search notebooks and folders"/>
+                    </DockPanel>
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="280"/>
+                        </Grid.ColumnDefinitions>
+                        <Border Style="{StaticResource Card}" Padding="6" Margin="0">
+                            <TreeView x:Name="BrowseTree" BorderThickness="0" SelectedItemChanged="BrowseTree_Selected">
+                                <TreeView.ItemTemplate>
+                                    <HierarchicalDataTemplate ItemsSource="{Binding Children}">
+                                        <TextBlock Margin="2,3"><Run Text="{Binding Icon, Mode=OneWay}"/><Run Text="  "/><Run Text="{Binding Name, Mode=OneWay}"/></TextBlock>
+                                    </HierarchicalDataTemplate>
+                                </TreeView.ItemTemplate>
+                            </TreeView>
+                        </Border>
+                        <Border Grid.Column="1" Style="{StaticResource Card}" Margin="16,0,0,0" VerticalAlignment="Top">
+                            <StackPanel>
+                                <TextBlock x:Name="SelectedDocName" Style="{StaticResource H2}" Text="Select a notebook" TextWrapping="Wrap"/>
+                                <TextBlock x:Name="SelectedDocInfo" Style="{StaticResource MutedText}" Margin="0,0,0,14"/>
+                                <Button x:Name="ImportButton" Style="{StaticResource Primary}" Content="Import into current section" IsEnabled="False" Click="Import_Click"/>
+                                <Button Style="{StaticResource LinkButton}" Content="Import with handwriting recognition (MyScript)&#x2026;" Margin="0,10,0,0" HorizontalAlignment="Left" Click="ClassicImport_Click"/>
+                            </StackPanel>
+                        </Border>
+                    </Grid>
+                </Grid>
+            </TabItem>
+
+            <!-- SEND -->
+            <TabItem>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="32,28,32,16">
+                        <TextBlock Style="{StaticResource H1}" Text="Send to reMarkable"/>
+                        <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,20"
+                                   Text="Send a OneNote page or section to the tablet as a PDF. Write on it there, and your annotations come back onto the original OneNote page at the next sync."/>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="Send"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="SendPageButton" Style="{StaticResource Primary}" Content="Send current page" Click="SendPage_Click"/>
+                                    <Button x:Name="SendSectionButton" Style="{StaticResource Secondary}" Content="Send current section" Margin="10,0,0,0" Click="SendSection_Click"/>
+                                </StackPanel>
+                                <TextBlock x:Name="SendStatus" Style="{StaticResource MutedText}" Margin="0,12,0,0"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="Where it goes"/>
+                                <TextBlock Style="{StaticResource MutedText}" Text="reMarkable folder" Margin="0,0,0,4"/>
+                                <ComboBox x:Name="SendFolderCombo" DisplayMemberPath="Path" SelectionChanged="SendFolder_Changed"/>
+                                <DockPanel Margin="0,10,0,0">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Create folder" Margin="8,0,0,0" Click="CreateFolder_Click"/>
+                                    <TextBox x:Name="NewFolderName" Text="From OneNote"/>
+                                </DockPanel>
+                                <CheckBox x:Name="ReturnAnnotationsCheck" Content="Bring my annotations back to the original OneNote page" Margin="0,14,0,0" Click="ReturnAnnotations_Changed"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="Sent so far"/>
+                                <TextBlock x:Name="NoSentText" Style="{StaticResource MutedText}" Text="Nothing sent yet."/>
+                                <ItemsControl x:Name="SentList">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,6">
+                                                <TextBlock DockPanel.Dock="Right" Style="{StaticResource MutedText}" Text="{Binding LastSynced, StringFormat='{}{0:d MMM HH:mm}'}"/>
+                                                <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+
+            <!-- ACTIVITY -->
+            <TabItem>
+                <Grid Margin="32,28,32,24">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,0,0,16">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource Secondary}" Content="Open log folder" VerticalAlignment="Top" Click="OpenLogs_Click"/>
+                        <StackPanel>
+                            <TextBlock Style="{StaticResource H1}" Text="Activity"/>
+                            <TextBlock Style="{StaticResource MutedText}" Text="What the sync has done, newest first."/>
+                        </StackPanel>
+                    </DockPanel>
+                    <Border Grid.Row="1" Style="{StaticResource Card}" Padding="0" Margin="0">
+                        <ListBox x:Name="ActivityList" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Margin="10,6">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="16"/>
+                                            <ColumnDefinition Width="120"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Ellipse Width="8" Height="8" Fill="{Binding Dot}" VerticalAlignment="Center"/>
+                                        <TextBlock Grid.Column="1" Foreground="#6B7280" Text="{Binding When}"/>
+                                        <TextBlock Grid.Column="2" Text="{Binding Message}" TextWrapping="Wrap"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+                    </Border>
+                </Grid>
+            </TabItem>
+
+            <!-- SETTINGS -->
+            <TabItem>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="32,28,32,16">
+                        <TextBlock Style="{StaticResource H1}" Text="Settings"/>
+                        <TextBlock Style="{StaticResource MutedText}" Margin="0,0,0,20" Text="Link your tablet and choose how imported pages look."/>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="reMarkable account"/>
+                                <TextBlock x:Name="LinkStatusText" Margin="0,0,0,10"/>
+                                <TextBlock Style="{StaticResource MutedText}" TextWrapping="Wrap">
+                                    <Run Text="To link (or re-link), get a one-time code from "/>
+                                    <Hyperlink NavigateUri="https://my.remarkable.com/device/browser/connect" RequestNavigate="Hyperlink_Navigate">my.remarkable.com/device/browser/connect</Hyperlink>
+                                    <Run Text=" and enter it here. The code takes 10 to 30 seconds to confirm."/>
+                                </TextBlock>
+                                <DockPanel Margin="0,10,0,0">
+                                    <Button x:Name="LinkButton" DockPanel.Dock="Right" Style="{StaticResource Primary}" Content="Link tablet" Margin="8,0,0,0" Click="Link_Click"/>
+                                    <TextBox x:Name="OneTimeCodeBox" MaxLength="12" CharacterCasing="Lower"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="Imported page size"/>
+                                <TextBlock Style="{StaticResource MutedText}" Text="How large reMarkable pages appear in OneNote. 50% fits a typical OneNote page width." Margin="0,0,0,8"/>
+                                <ComboBox x:Name="ZoomCombo" Width="140" HorizontalAlignment="Left" SelectionChanged="Zoom_Changed"/>
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource Card}">
+                            <StackPanel>
+                                <TextBlock Style="{StaticResource H2}" Text="More options"/>
+                                <TextBlock Style="{StaticResource MutedText}" Text="MyScript handwriting recognition keys and USB (SSH) connection." Margin="0,0,0,10"/>
+                                <Button Style="{StaticResource Secondary}" Content="Open classic settings&#x2026;" HorizontalAlignment="Left" Click="ClassicSettings_Click"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+                </ScrollViewer>
+            </TabItem>
+        </TabControl>
+    </Grid>
+</Window>

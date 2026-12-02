@@ -58,6 +58,7 @@ namespace RemarkableSync
 
         public async Task<bool> RegisterWithOneTimeCode(string oneTimeCode)
         {
+            oneTimeCode = (oneTimeCode ?? "").Trim();
             string uuid = Guid.NewGuid().ToString();
             string requestString = $@"{{
                 ""code"": ""{oneTimeCode}"",
@@ -67,7 +68,7 @@ namespace RemarkableSync
 
             try
             {
-                Logger.Debug($"registring with code: {oneTimeCode}");
+                Logger.Debug("registering with a one-time code");
                 HttpResponseMessage response = await Request(
                     HttpMethod.Post,
                     _deviceTokenUrl,
@@ -108,7 +109,7 @@ namespace RemarkableSync
 
             if (_apiClient == null)
             {
-                string errMsg = "Enable to create cloud API client.";
+                string errMsg = "Not linked to reMarkable yet. Open Settings and link your tablet with a one-time code from my.remarkable.com/device/browser/connect.";
                 Logger.Error(errMsg);
                 throw new Exception(errMsg);
             }
@@ -125,12 +126,33 @@ namespace RemarkableSync
 
             if (_apiClient == null)
             {
-                string errMsg = "Enable to create cloud API client.";
+                string errMsg = "Not linked to reMarkable yet. Open Settings and link your tablet with a one-time code from my.remarkable.com/device/browser/connect.";
                 Logger.Error(errMsg);
                 throw new Exception(errMsg);
             }
 
             return await _apiClient.DownloadDocument(ID, cancellationToken, progress);
+        }
+
+        /// <summary>
+        /// Writer for uploading documents and creating folders. Only available on the current
+        /// (sync15) cloud API.
+        /// </summary>
+        public async Task<RmCloudWriter> GetWriterAsync()
+        {
+            if (!_initialized)
+            {
+                await Initialize();
+            }
+            if (_apiClient == null)
+            {
+                throw new Exception("Not linked to reMarkable yet. Open Settings and link your tablet.");
+            }
+            if (!(_apiClient is CloudApiV2Client))
+            {
+                throw new Exception("Uploading needs the current reMarkable cloud API; re-link the tablet in Settings.");
+            }
+            return new RmCloudWriter(_client);
         }
 
         public void Dispose()

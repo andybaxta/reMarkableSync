@@ -112,7 +112,8 @@ namespace RemarkableSync
                         Version = doc.version,
                         Type = doc.type,
                         VissibleName = doc.visibleName,
-                        Parent = doc.parent
+                        Parent = doc.parent,
+                        Hash = doc.Hash
                     });
                 }
             }

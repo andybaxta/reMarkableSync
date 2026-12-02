@@ -89,6 +89,10 @@ namespace RemarkableSync.OnenoteAddin
 		/// <param name="custom"></param>
 		public void OnBeginShutdown(ref Array custom)
 		{
+			Sync.SyncHub.Stop();
+			var mainWindow = _mainWindow;
+			mainWindow?.Dispatcher.BeginInvoke(new Action(() => mainWindow.Close()));
+
 			_downloadForm?.Invoke(new Action(() =>
 			{
 				// close the form on the forms thread
@@ -119,6 +123,14 @@ namespace RemarkableSync.OnenoteAddin
 		{
 			CheckConsoleRedirect();
 			SetOneNoteApplication((Application)Application);
+			try
+			{
+				Sync.SyncHub.Start(OneNoteApplication, _settingsRegPath);
+			}
+			catch (Exception err)
+			{
+				Logger.Error($"Starting background sync failed: {err}");
+			}
 		}
 
 		public void SetOneNoteApplication(Application application)
@@ -183,6 +195,123 @@ namespace RemarkableSync.OnenoteAddin
 				}));
 			}
 			return;
+		}
+
+		// ------------------------------------------------------------------
+		// reMarkable Sync window, Sync now, Send page
+		// ------------------------------------------------------------------
+
+		private Sync.MainWindow _mainWindow;
+		private Thread _mainWindowThread;
+
+		public void onOpenClicked(IRibbonControl control)
+		{
+			var existing = _mainWindow;
+			if (existing != null)
+			{
+				existing.Dispatcher.BeginInvoke(new Action(() =>
+				{
+					if (existing.WindowState == System.Windows.WindowState.Minimized)
+					{
+						existing.WindowState = System.Windows.WindowState.Normal;
+					}
+					existing.Activate();
+				}));
+				return;
+			}
+			if (_mainWindowThread != null)
+			{
+				return; // still opening
+			}
+
+			IntPtr ownerHandle = IntPtr.Zero;
+			try
+			{
+				ownerHandle = (IntPtr)(long)((control.Context as Window)?.WindowHandle ?? 0);
+			}
+			catch (Exception) { }
+
+			_mainWindowThread = new Thread(() =>
+			{
+				try
+				{
+					System.Windows.Threading.Dispatcher.CurrentDispatcher.UnhandledException += (s, e) =>
+					{
+						Logger.Error($"reMarkable Sync window error: {e.Exception}");
+						MessageBox.Show(e.Exception.Message, "reMarkable Sync");
+						e.Handled = true;
+					};
+					var window = new Sync.MainWindow(OpenClassicImport, OpenClassicSettings);
+					// Deliberately not owned by OneNote's window: a cross-process owner links the two
+					// UI threads' input queues, so a stall in either can freeze both.
+					window.Closed += (s, e) => window.Dispatcher.InvokeShutdown();
+					_mainWindow = window;
+					window.Show();
+					System.Windows.Threading.Dispatcher.Run();
+				}
+				catch (Exception err)
+				{
+					Logger.Error($"reMarkable Sync window failed: {err}");
+					MessageBox.Show($"The reMarkable Sync window could not open.\n{err.Message}", "reMarkable");
+				}
+				finally
+				{
+					_mainWindow = null;
+					_mainWindowThread = null;
+				}
+			});
+			_mainWindowThread.SetApartmentState(ApartmentState.STA);
+			_mainWindowThread.IsBackground = true;
+			_mainWindowThread.Start();
+		}
+
+		public void onSyncNowClicked(IRibbonControl control)
+		{
+			Sync.SyncHub.SyncNow();
+		}
+
+		public void onSendPageClicked(IRibbonControl control)
+		{
+			string pageId = null;
+			try
+			{
+				pageId = (control.Context as Window)?.CurrentPageId;
+			}
+			catch (Exception) { }
+
+			Sync.SyncHub.RunInBackground(() =>
+			{
+				string id = pageId ?? new OneNoteHelper(OneNoteApplication).GetCurrentPageId();
+				if (string.IsNullOrEmpty(id))
+				{
+					Sync.SyncHub.Notify("Send to reMarkable", "Open the page you want to send first.", true);
+					return;
+				}
+				string message = Sync.SyncHub.SendToRemarkableAsync(id, true, null).GetAwaiter().GetResult();
+				Sync.SyncHub.Notify("Send to reMarkable", message);
+			});
+		}
+
+		private void OpenClassicImport()
+		{
+			if (_downloadFormThread != null)
+			{
+				return;
+			}
+			_downloadFormThread = new Thread(ShowDownloadForm);
+			_downloadFormThread.SetApartmentState(ApartmentState.STA);
+			_downloadFormThread.Start(null);
+		}
+
+		private void OpenClassicSettings()
+		{
+			if (_settingFormThread != null)
+			{
+				return;
+			}
+			_settingFormThread = new Thread(ShowSettingsForm);
+			_settingFormThread.SetApartmentState(ApartmentState.STA);
+			_settingFormThread.Start(null);
 		}
 
 		private void ShowDownloadForm(dynamic owner)
