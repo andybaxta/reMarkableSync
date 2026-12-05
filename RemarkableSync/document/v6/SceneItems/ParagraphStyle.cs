@@ -14,6 +14,8 @@ namespace RemarkableSync.document.v6.SceneItems
         HEADING = 2,
         BOLD = 3,
         BULLET = 4,
-        BULLET2 = 5
+        BULLET2 = 5,
+        CHECKBOX = 6,
+        CHECKBOX_CHECKED = 7
     }
 }

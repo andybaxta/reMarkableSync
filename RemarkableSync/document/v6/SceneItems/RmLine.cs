@@ -15,6 +15,9 @@ namespace RemarkableSync.document.v6.SceneItems
         public List<RmPoint> points = new List<RmPoint>();
         public double thickness_scale;
         public float starting_length;
+        public CrdtId move_id;
+        // Explicit colour (0xAARRGGBB) written by newer firmware, mainly for highlighters
+        public uint? argb;
 
         public bool IsVisible()
         {
@@ -23,6 +26,8 @@ namespace RemarkableSync.document.v6.SceneItems
                 case RmPen.ERASER:
                 case RmPen.ERASER_AREA:
                 case RmPen.ERASER_ALL:
+                case RmPen.SELECTION_BRUSH_1:
+                case RmPen.SELECTION_BRUSH_2:
                     return false;
                 default:
                     return true;

@@ -472,7 +472,7 @@
     <value>NoControl</value>
   </data>
   <data name="radioBtnImportBoth.Location" type="System.Drawing.Point, System.Drawing">
-    <value>9, 78</value>
+    <value>9, 104</value>
   </data>
   <data name="radioBtnImportBoth.Margin" type="System.Windows.Forms.Padding, System.Windows.Forms">
     <value>4, 4, 4, 4</value>
@@ -481,10 +481,10 @@
     <value>52, 20</value>
   </data>
   <data name="radioBtnImportBoth.TabIndex" type="System.Int32, mscorlib">
-    <value>2</value>
+    <value>3</value>
   </data>
   <data name="radioBtnImportBoth.Text" xml:space="preserve">
-    <value>Both</value>
+    <value>MyScript text + image</value>
   </data>
   <data name="&gt;&gt;radioBtnImportBoth.Name" xml:space="preserve">
     <value>radioBtnImportBoth</value>
@@ -505,7 +505,7 @@
     <value>NoControl</value>
   </data>
   <data name="radioBtnImportGraphics.Location" type="System.Drawing.Point, System.Drawing">
-    <value>9, 52</value>
+    <value>9, 78</value>
   </data>
   <data name="radioBtnImportGraphics.Margin" type="System.Windows.Forms.Padding, System.Windows.Forms">
     <value>4, 4, 4, 4</value>
@@ -514,10 +514,10 @@
     <value>79, 20</value>
   </data>
   <data name="radioBtnImportGraphics.TabIndex" type="System.Int32, mscorlib">
-    <value>1</value>
+    <value>2</value>
   </data>
   <data name="radioBtnImportGraphics.Text" xml:space="preserve">
-    <value>Graphics</value>
+    <value>Image</value>
   </data>
   <data name="&gt;&gt;radioBtnImportGraphics.Name" xml:space="preserve">
     <value>radioBtnImportGraphics</value>
@@ -535,7 +535,7 @@
     <value>True</value>
   </data>
   <data name="radioBtnImportText.Location" type="System.Drawing.Point, System.Drawing">
-    <value>9, 26</value>
+    <value>9, 52</value>
   </data>
   <data name="radioBtnImportText.Margin" type="System.Windows.Forms.Padding, System.Windows.Forms">
     <value>4, 4, 4, 4</value>
@@ -544,10 +544,10 @@
     <value>51, 20</value>
   </data>
   <data name="radioBtnImportText.TabIndex" type="System.Int32, mscorlib">
-    <value>0</value>
+    <value>1</value>
   </data>
   <data name="radioBtnImportText.Text" xml:space="preserve">
-    <value>Text</value>
+    <value>Handwriting as text (MyScript)</value>
   </data>
   <data name="&gt;&gt;radioBtnImportText.Name" xml:space="preserve">
     <value>radioBtnImportText</value>

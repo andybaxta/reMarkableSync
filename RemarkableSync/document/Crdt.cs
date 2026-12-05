@@ -14,66 +14,48 @@ namespace RemarkableSync.document
         public CrdtId right_id;
         public int deleted_length;
         public T value;
+
+        public CrdtSequenceItem() { }
+
+        public CrdtSequenceItem(CrdtId itemId, CrdtId leftId, CrdtId rightId, int deletedLength, T value)
+        {
+            item_id = itemId;
+            left_id = leftId;
+            right_id = rightId;
+            deleted_length = deletedLength;
+            this.value = value;
+        }
     }
 
     /***
      * Ordered CRDT Sequence container.
-     * 
+     *
      * The Sequence contains `CrdtSequenceItem`s, each of which has an ID and
      * left/right IDs establishing a partial order.
-     * 
+     *
      * Iterating through the `CrdtSequence` yields IDs following this order.
-     * 
+     * Ordering is a port of rmscene's crdt_sequence.toposort_items.
      */
     internal class CrdtSequence<T>
     {
-        //List<CrdtSequenceItem<T>> _items = new List<CrdtSequenceItem<T>>();
         private Dictionary<CrdtId, CrdtSequenceItem<T>> _items = new Dictionary<CrdtId, CrdtSequenceItem<T>>();
+
         public CrdtSequence() { }
 
-        public CrdtSequence(IEnumerable<CrdtSequenceItem<T>> items = null)
+        public CrdtSequence(IEnumerable<CrdtSequenceItem<T>> items)
         {
-            if (items == null)
+            foreach (var item in items ?? Enumerable.Empty<CrdtSequenceItem<T>>())
             {
-                items = new List<CrdtSequenceItem<T>>();
+                // last one wins if the file repeats an id
+                _items[item.item_id] = item;
             }
-
-            _items = items.ToDictionary(item => item.item_id, item => item);
         }
 
-        public bool Equals(CrdtSequence<T> other)
-        {
-            if (other == null)
-            {
-                return false;
-            }
-
-            return _items.SequenceEqual(other._items);
-        }
-
-        public override bool Equals(object obj)
-        {
-            if (obj is CrdtSequence<T> sequence)
-            {
-                return Equals(sequence);
-            }
-
-            if (obj is IEnumerable<CrdtSequenceItem<T>> items)
-            {
-                return Equals(new CrdtSequence<T>(items));
-            }
-
-            return false;
-        }
-
-        public override int GetHashCode()
-        {
-            return _items.GetHashCode();
-        }
+        public int Count => _items.Count;
 
         public override string ToString()
         {
-            return $"CrdtSequence({_items.Values})";
+            return $"CrdtSequence({_items.Count} items)";
         }
 
         public IEnumerable<CrdtId> GetSequence()
@@ -96,13 +78,17 @@ namespace RemarkableSync.document
             return GetKeys().Select(key => (key, _items[key].value));
         }
 
+        public bool ContainsKey(CrdtId key)
+        {
+            return _items.ContainsKey(key);
+        }
+
         public T GetItem(CrdtId key)
         {
             if (_items.ContainsKey(key))
             {
                 return _items[key].value;
             }
-
             throw new KeyNotFoundException();
         }
 
@@ -117,100 +103,139 @@ namespace RemarkableSync.document
             {
                 throw new ArgumentException($"Already have item {item.item_id}");
             }
-
             _items[item.item_id] = item;
         }
 
-        private IEnumerable<CrdtId> ToposortItems(IEnumerable<CrdtSequenceItem<T>> items)
+        /**
+         * Kahn's algorithm. When several items become ready at once (concurrent inserts at
+         * the same position) the reMarkable places higher author ids first, then lower
+         * sequence numbers.
+         */
+        private static IEnumerable<CrdtId> ToposortItems(IEnumerable<CrdtSequenceItem<T>> items)
         {
-            CrdtId END_MARKER = new CrdtId(0, 0);
-            CrdtId LEFT_MARKER = new CrdtId(0, "__start".GetHashCode());
-            CrdtId RIGHT_MARKER = new CrdtId(0, "__end".GetHashCode());
-
-            var item_dict = items.ToDictionary(item => item.item_id);
-            if (!item_dict.Any())
+            var itemDict = new Dictionary<CrdtId, CrdtSequenceItem<T>>();
+            foreach (var item in items)
             {
-                yield break; //nothing to do
+                itemDict[item.item_id] = item;
+            }
+            if (itemDict.Count == 0)
+            {
+                yield break;
             }
 
-            CrdtId GetSideId(CrdtSequenceItem<T> item, string side)
-            {
-                var side_id = (CrdtId)item.GetType().GetProperty($"{side}_id").GetValue(item);
-                return side_id == END_MARKER ? (side == "left" ? LEFT_MARKER : RIGHT_MARKER) : side_id;
-            }
+            // Sentinels use part1 = -1 so they never collide with real ids.
+            CrdtId start = new CrdtId(-1, 0);
+            CrdtId end = new CrdtId(-1, 1);
 
-
-            // build dictionary: key "comes after" values
-            var data = new Dictionary<CrdtId, HashSet<CrdtId>>();
-            foreach (CrdtSequenceItem<T> item in item_dict.Values)
+            CrdtId SideId(CrdtId sideId, bool left)
             {
-                var left_id = GetSideId(item, "left");
-                var right_id = GetSideId(item, "right");
-                if (!data.ContainsKey(item.item_id))
+                if (sideId == null || sideId.Equals(CrdtId.EndMarker) || !itemDict.ContainsKey(sideId))
                 {
-                    data[item.item_id] = new HashSet<CrdtId>();
+                    return left ? start : end;
                 }
-                data[item.item_id].Add(left_id);
-                if (!data.ContainsKey(right_id))
-                {
-                    data[right_id] = new HashSet<CrdtId>();
-                }
-                data[right_id].Add(item.item_id);
+                return sideId;
             }
 
-            // fill in sources not explicitly included
-            /*var sourcesNotInData = data.Values.SelectMany(deps => deps).ToHashSet() - data.Keys.ToHashSet();*/
-            HashSet<CrdtId> sourcesNotInData = new HashSet<CrdtId>();
-            foreach (var deps in data.Values)
+            var inDegree = new Dictionary<CrdtId, int> { [start] = 0, [end] = 0 };
+            var dependents = new Dictionary<CrdtId, List<CrdtId>>();
+
+            void AddEdge(CrdtId from, CrdtId to)
             {
-                foreach (var dep in deps)
+                if (!dependents.TryGetValue(from, out var list))
                 {
-                    if (!data.ContainsKey(dep))
+                    list = new List<CrdtId>();
+                    dependents[from] = list;
+                }
+                list.Add(to);
+                inDegree[to] = (inDegree.TryGetValue(to, out int d) ? d : 0) + 1;
+                if (!inDegree.ContainsKey(from))
+                {
+                    inDegree[from] = 0;
+                }
+            }
+
+            foreach (var item in itemDict.Values)
+            {
+                AddEdge(SideId(item.left_id, true), item.item_id);
+                AddEdge(item.item_id, SideId(item.right_id, false));
+            }
+
+            int SortGroup(CrdtId id) => id.Equals(start) ? 0 : (id.Equals(end) ? 2 : 1);
+            var ready = new SortedSet<CrdtId>(Comparer<CrdtId>.Create((a, b) =>
+            {
+                int c = SortGroup(a).CompareTo(SortGroup(b));
+                if (c != 0) return c;
+                c = b.part1.CompareTo(a.part1); // higher author first
+                if (c != 0) return c;
+                return a.part2.CompareTo(b.part2);
+            }));
+            foreach (var kv in inDegree)
+            {
+                if (kv.Value == 0)
+                {
+                    ready.Add(kv.Key);
+                }
+            }
+
+            while (ready.Count > 0)
+            {
+                CrdtId node = ready.Min;
+                ready.Remove(node);
+
+                if (itemDict.ContainsKey(node))
+                {
+                    yield return node;
+                }
+                if (node.Equals(end))
+                {
+                    yield break;
+                }
+                if (dependents.TryGetValue(node, out var deps))
+                {
+                    foreach (var dep in deps)
                     {
-                        sourcesNotInData.Add(dep);
+                        inDegree[dep] -= 1;
+                        if (inDegree[dep] == 0)
+                        {
+                            ready.Add(dep);
+                        }
                     }
-                }
-            }
-            foreach (var source in sourcesNotInData)
-            {
-                data.Add(source, new HashSet<CrdtId>());
-            }
-
-            while (true)
-            {
-                var next_items = new HashSet<CrdtId>(data.Where(kv => kv.Value.Count == 0).Select(kv => kv.Key));
-                if (next_items.Count == 1 && next_items.Contains(new CrdtId(0, "__end".GetHashCode())))
-                {
-                    break;
-                }
-                if (next_items.Count == 0)
-                {
-                    throw new ArgumentException("cyclic dependency");
-                }
-                foreach (var item_id in next_items.OrderBy(id => id))
-                {
-                    if (item_dict.ContainsKey(item_id))
-                    {
-                        yield return item_id;
-                    }
-                }
-                data = data.Where(kv => !next_items.Contains(kv.Key)).ToDictionary(kv => kv.Key, kv => kv.Value);
-                foreach (var deps in data.Values)
-                {
-                    deps.ExceptWith(next_items);
                 }
             }
         }
-
     }
-    public class CrdtId
+
+    public class CrdtId : IEquatable<CrdtId>
     {
+        public static readonly CrdtId EndMarker = new CrdtId(0, 0);
+
         public int part1;
         public int part2;
+
         public CrdtId(int part1, int part2)
         {
             this.part1 = part1;
             this.part2 = part2;
+        }
+
+        public bool Equals(CrdtId other)
+        {
+            return other != null && other.part1 == part1 && other.part2 == part2;
+        }
+
+        public override bool Equals(object obj)
+        {
+            return Equals(obj as CrdtId);
+        }
+
+        public override int GetHashCode()
+        {
+            return (part1 * 397) ^ part2;
+        }
+
+        public override string ToString()
+        {
+            return $"CrdtId({part1}, {part2})";
         }
     }
 

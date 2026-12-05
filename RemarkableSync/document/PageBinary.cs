@@ -55,6 +55,16 @@ namespace RemarkableSync.document
         {
             return _rmPageBinary.GetMyScriptFormat();
         }
+
+        public PageInk GetInk()
+        {
+            return _rmPageBinary?.GetInk() ?? new PageInk { Width = RmPageBinaryV6.X_MAX, Height = RmPageBinaryV6.Y_MAX };
+        }
+
+        public PageText GetTypedText()
+        {
+            return _rmPageBinary?.GetTypedText();
+        }
         private void ReadBinaryDocument()
         {
             ReadHeader();

@@ -15,7 +15,8 @@ namespace RemarkableSync
         private static string AppFolder = "remarkableSync";
         private static string TreeFile = "doctree.json";
 
-        private static string SchemaVersion = "3";
+        private static string SchemaVersionV3 = "3";
+        private static string SchemaVersionV4 = "4";
         private static char Delimiter = ':';
 
         private string _docTreeFilePath;
@@ -43,22 +44,27 @@ namespace RemarkableSync
         {
             // TODO: progress reporting
             Logger.Debug("Entering ... ");
-            BlobStream rootHashBlob = await _httpHelper.GetBlobStreamFromHashAsync("root");
-            if (rootHashBlob == null)
+            RootInfo root = await _httpHelper.GetRootAsync();
+            if (root == null)
             {
-                Logger.Error("Unable to get root blob for syncing");
+                Logger.Error("Unable to get root hash for syncing");
                 throw new Exception("Unable to get document tree from cloud.");
             }
 
-            if (rootHashBlob.Blob == _rootHash)
+            if (root.hash == _rootHash)
             {
-                Logger.Error("Remote hash has not changed. Local cache is up to date");
+                Logger.Debug("Remote hash has not changed. Local cache is up to date");
                 return;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            BlobStream rootBlob = await _httpHelper.GetBlobStreamFromHashAsync(rootHashBlob.Blob);
+            BlobStream rootBlob = await _httpHelper.GetBlobStreamFromHashAsync(root.hash, "root.docSchema");
+            if (rootBlob == null)
+            {
+                Logger.Error("Unable to download root index");
+                throw new Exception("Unable to get document tree from cloud.");
+            }
             var latestDocFiles = ParseIndex(rootBlob.Blob);
             if (latestDocFiles == null)
             {
@@ -85,8 +91,8 @@ namespace RemarkableSync
                 });
 
             // this needs to be done last to ensure data is valid before accepting new root hash
-            _rootHash = rootHashBlob.Blob;
-            _generation = rootHashBlob.Generation;
+            _rootHash = root.hash;
+            _generation = root.generation;
             WriteTree();
             Logger.Debug("Completed ");
         }
@@ -188,13 +194,30 @@ namespace RemarkableSync
 
         private Dictionary<string, DocFile> ParseIndex(string rootIndex)
         {
-            var lines = Array.FindAll(rootIndex.Split('\n'), line => line.Length > 0).ToList();
-            if (lines[0] != SchemaVersion)
+            var lines = Array.FindAll(rootIndex.Replace("\r", "").Split('\n'), line => line.Trim().Length > 0)
+                .Select(line => line.Trim()).ToList();
+            if (lines.Count == 0)
             {
-                Logger.Debug($"Unexpected schema version: {lines[0]}");
+                Logger.Debug("Empty index file");
                 return null;
             }
+            string schema = lines[0];
             lines.RemoveAt(0);
+            if (schema == SchemaVersionV4)
+            {
+                // v4 adds a summary line after the schema line: "0:.:<entry count>:<total size>"
+                if (lines.Count == 0 || !lines[0].StartsWith("0:.:"))
+                {
+                    Logger.Debug("Schema v4 index is missing its summary line");
+                    return null;
+                }
+                lines.RemoveAt(0);
+            }
+            else if (schema != SchemaVersionV3)
+            {
+                Logger.Debug($"Unexpected schema version: {schema}");
+                return null;
+            }
             try
             {
                 Dictionary<string, DocFile> docs = (from line in lines
@@ -223,7 +246,7 @@ namespace RemarkableSync
                 Type = fields[1],
                 DocumentID = fields[2],
                 Subfiles = int.Parse(fields[3]),
-                Size = int.Parse(fields[4])
+                Size = long.Parse(fields[4])
             };
         }
 
@@ -289,7 +312,12 @@ namespace RemarkableSync
 
         private async Task<bool> GetMetadataForDocAsync(Doc doc, int totalCount, CancellationToken cancellationToken, IProgress<string> progress)
         {
-            BlobStream docBlob = await _httpHelper.GetBlobStreamFromHashAsync(doc.Hash);
+            BlobStream docBlob = await _httpHelper.GetBlobStreamFromHashAsync(doc.Hash, doc.DocumentID + ".docSchema");
+            if (docBlob == null)
+            {
+                Logger.Error($"Unable to download doc index for documentID {doc.DocumentID}, hash {doc.Hash}");
+                return false;
+            }
             var docfiles = ParseIndex(docBlob.Blob);
             if (docfiles == null)
             {
@@ -319,7 +347,12 @@ namespace RemarkableSync
 
             cancellationToken.ThrowIfCancellationRequested();
 
-            BlobStream metadataBlobStream = await _httpHelper.GetBlobStreamFromHashAsync(docfiles[metadataDocId].Hash);
+            BlobStream metadataBlobStream = await _httpHelper.GetBlobStreamFromHashAsync(docfiles[metadataDocId].Hash, metadataDocId);
+            if (metadataBlobStream == null)
+            {
+                Logger.Error($"Unable to download .metadata for documentID {doc.DocumentID}");
+                return false;
+            }
             try
             {
                 MetadataFile metadata = JsonSerializer.Deserialize<MetadataFile>(metadataBlobStream.Blob);
@@ -373,7 +406,7 @@ namespace RemarkableSync
         public string Type { get; set; }
         public string DocumentID { get; set; }
         public int Subfiles { get; set; }
-        public int Size { get; set; }
+        public long Size { get; set; }
         public string visibleName { get; set; }
         public string type { get; set; }
         public string parent { get; set; }
@@ -394,7 +427,7 @@ namespace RemarkableSync
         public string Type { get; set; }
         public string DocumentID { get; set; }
         public int Subfiles { get; set; }
-        public int Size { get; set; }
+        public long Size { get; set; }
     }
 
     class MetadataFile

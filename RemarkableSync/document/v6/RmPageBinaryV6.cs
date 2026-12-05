@@ -117,16 +117,11 @@ namespace RemarkableSync.document.v6
             graphics.SmoothingMode = SmoothingMode.AntiAlias;
             graphics.Clear(Color.White);
 
-            foreach (BlockList block in _blocks)
+            foreach (RmLine line in VisibleLines())
             {
-                if (block is SceneLineItemBlock)
+                if (line.IsVisible())
                 {
-                    RmLine line = ((SceneLineItemBlock)block).GetLine();
-                    if (line != null)
-                    {
-                        DrawStroke(line, ref graphics);
-                    }
-
+                    DrawStroke(line, ref graphics);
                 }
             }
 
@@ -175,15 +170,14 @@ namespace RemarkableSync.document.v6
             if (!_documentLoaded)
             {
                 Logger.Debug("Page not loaded, returning blank image");
-                Tuple.Create(new StrokeGroup(), bound);
+                return Tuple.Create(new StrokeGroup(), bound);
             }
 
-            foreach (BlockList block in _blocks)
+            foreach (RmLine line in VisibleLines())
             {
-                if (block is SceneLineItemBlock lineBlock)
                 {
-                    RmLine line = lineBlock.GetLine();
-                    if (line != null && line.IsVisible())
+                    // highlighter marks are not handwriting; keep them out of recognition
+                    if (line.IsVisible() && !InkStroke.IsHighlighterPen(line.pen))
                     {
                         Stroke stroke = new Stroke();
                         List<int> xList = new List<int>();
@@ -220,6 +214,105 @@ namespace RemarkableSync.document.v6
             return Tuple.Create(strokeGroup, bound);
         }
 
+        /**
+         * Lines that are actually visible: not deleted, not in a hidden layer.
+         */
+        private IEnumerable<RmLine> VisibleLines()
+        {
+            var hiddenGroups = new HashSet<CrdtId>();
+            foreach (BlockList block in _blocks)
+            {
+                if (block is TreeNodeBlock treeNode)
+                {
+                    Group group = treeNode.GetGroup();
+                    if (group?.node_id != null && group.visible != null && !group.visible.value)
+                    {
+                        hiddenGroups.Add(group.node_id);
+                    }
+                }
+            }
+
+            foreach (BlockList block in _blocks)
+            {
+                if (block is SceneLineItemBlock lineBlock)
+                {
+                    RmLine line = lineBlock.GetLine();
+                    if (line == null || line.points.Count == 0)
+                    {
+                        continue;
+                    }
+                    if (lineBlock.ParentId != null && hiddenGroups.Contains(lineBlock.ParentId))
+                    {
+                        continue;
+                    }
+                    yield return line;
+                }
+            }
+        }
+
+        public PageInk GetInk()
+        {
+            var ink = new PageInk
+            {
+                Width = _documentLoaded ? _width : X_MAX,
+                Height = _documentLoaded ? _height : Y_MAX
+            };
+            if (!_documentLoaded)
+            {
+                return ink;
+            }
+
+            foreach (RmLine line in VisibleLines())
+            {
+                if (!InkStroke.IsDrawingTool(line.pen))
+                {
+                    continue;
+                }
+                var stroke = new InkStroke
+                {
+                    Pen = line.pen,
+                    Color = line.penColor,
+                    Argb = line.argb,
+                    ThicknessScale = line.thickness_scale
+                };
+                foreach (RmPoint point in line.points)
+                {
+                    stroke.Points.Add(new InkPoint(
+                        point.x + _xpos_delta,
+                        point.y + _ypos_delta,
+                        point.width / 4.0f,          // stored in quarter pixels
+                        point.pressure / 255.0f));
+                }
+                ink.Strokes.Add(stroke);
+            }
+            return ink;
+        }
+
+        public PageText GetTypedText()
+        {
+            if (!_documentLoaded)
+            {
+                return null;
+            }
+            foreach (BlockList block in _blocks)
+            {
+                if (block is RootTextBlock rootText)
+                {
+                    try
+                    {
+                        PageText text = TextDocumentBuilder.Build(rootText.GetText(), _xpos_delta, _ypos_delta);
+                        return text.IsEmpty ? null : text;
+                    }
+                    catch (Exception err)
+                    {
+                        Logger.Error($"Failed to assemble typed text: {err.Message}");
+                        return null;
+                    }
+                }
+            }
+            return null;
+        }
+
         public class BlockInfo
         {
             public int offset;
@@ -252,7 +345,25 @@ namespace RemarkableSync.document.v6
                 info.current_version = (int)reader.ReadByte();
                 info.block_type = (int)reader.ReadByte();
 
-                using (MemoryStream currentBlockContent = new MemoryStream(reader.ReadBytes(info.size)))
+                byte[] blockBytes = reader.ReadBytes(info.size);
+                try
+                {
+                    return ParseBlock(info, blockBytes);
+                }
+                catch (Exception err)
+                {
+                    // The block's bytes have already been consumed, so one unreadable block
+                    // (e.g. a newer format variant) no longer aborts the rest of the page.
+                    Logger.Debug($"Failed to parse block type {info.block_type} (v{info.current_version}): {err.Message}");
+                    var fallback = new UnknownBlock(new MemoryStream(blockBytes));
+                    fallback._info = info;
+                    return fallback;
+                }
+            }
+
+            private static BlockList ParseBlock(MainBlockInfo info, byte[] blockBytes)
+            {
+                using (MemoryStream currentBlockContent = new MemoryStream(blockBytes))
                 {
                     BlockList currentBlock;
                     //parse block
@@ -396,6 +507,8 @@ namespace RemarkableSync.document.v6
             protected new const int BLOCK_TYPE = 2;
             private Group _group = new Group();
 
+            public Group GetGroup() { return _group; }
+
             public TreeNodeBlock(MemoryStream buffer) : base(buffer)
             {
             }
@@ -409,7 +522,8 @@ namespace RemarkableSync.document.v6
                 if (_reader.BaseStream.Position < _reader.BaseStream.Length)
                 {
                     _group.anchor_id = _reader.ReadLwwId(7);
-                    _group.anchor_type = _reader.ReadLwwInt(8);
+                    LwwValue<byte> anchorType = _reader.ReadLwwByte(8);
+                    _group.anchor_type = new LwwValue<int>(anchorType.timestamp, anchorType.value);
                     _group.anchor_threshold = _reader.ReadLwwFloat(9);
                     _group.anchor_origin_x = _reader.ReadLwwFloat(10);
                 }
@@ -489,7 +603,10 @@ namespace RemarkableSync.document.v6
             protected CrdtId left_id;
             protected CrdtId right_id;
             protected int deleted_length;
-            //private CrdtSequenceItem item;
+
+            public CrdtId ParentId { get { return parent_id; } }
+            public CrdtId ItemId { get { return item_id; } }
+            public int DeletedLength { get { return deleted_length; } }
 
             public SceneItemBlock(MemoryStream buffer) : base(buffer)
             {
@@ -526,8 +643,15 @@ namespace RemarkableSync.document.v6
             public GlyphRange GlyphRangeFromStream()
             {
                 GlyphRange glyphRange = new GlyphRange();
-                glyphRange.start = _reader.ReadTaggedUInt32(2);
-                glyphRange.length = _reader.ReadTaggedUInt32(3);
+                // Since firmware 3.6 start and length are optional
+                if (_reader.CheckTag(2, TaggedBinaryReader.TagType.Byte4))
+                {
+                    glyphRange.start = _reader.ReadTaggedUInt32(2);
+                }
+                if (_reader.CheckTag(3, TaggedBinaryReader.TagType.Byte4))
+                {
+                    glyphRange.length = _reader.ReadTaggedUInt32(3);
+                }
 
                 glyphRange.color = (RmPenColor)_reader.ReadTaggedUInt32(4);
                 glyphRange.text = _reader.ReadString(5);
@@ -538,10 +662,10 @@ namespace RemarkableSync.document.v6
                     for (int i = 0; i < num_rects; i++)
                     {
                         RmRectangle r = new RmRectangle();
-                        r.x = _reader.ReadSingle();
-                        r.y = _reader.ReadSingle();
-                        r.w = _reader.ReadSingle();
-                        r.h = _reader.ReadSingle();
+                        r.x = (float)subblock.ReadDouble();
+                        r.y = (float)subblock.ReadDouble();
+                        r.w = (float)subblock.ReadDouble();
+                        r.h = (float)subblock.ReadDouble();
                         glyphRange.rectangles.Add(r);
                     }
                 }
@@ -633,6 +757,15 @@ namespace RemarkableSync.document.v6
                     }
                 }
 
+                // Optional trailing fields (see rmscene line_from_stream)
+                reader.ReadTaggedIdOptional(6); // timestamp, unused
+                if (reader.BytesRemaining >= 3)
+                {
+                    l.move_id = reader.ReadTaggedIdOptional(7);
+                }
+                // Stored as BGRA bytes little-endian, which reads back as 0xAARRGGBB
+                l.argb = reader.ReadTaggedArgbOptional(8);
+
                 return l;
             }
 
@@ -653,9 +786,10 @@ namespace RemarkableSync.document.v6
                 }
                 else
                 {
+                    // v2 layout: speed u16, width u16, direction u8, pressure u8
                     newPoint.speed = reader.ReadUInt16();
-                    newPoint.direction = reader.ReadUInt16();
-                    newPoint.width = reader.ReadByte();
+                    newPoint.width = reader.ReadUInt16();
+                    newPoint.direction = reader.ReadByte();
                     newPoint.pressure = reader.ReadByte();
                 }
 
@@ -706,6 +840,8 @@ namespace RemarkableSync.document.v6
             private CrdtId _block_id;
             private RmText _value = new RmText();
 
+            public RmText GetText() { return _value; }
+
             public RootTextBlock(MemoryStream buffer) : base(buffer)
             {
             }
@@ -713,82 +849,67 @@ namespace RemarkableSync.document.v6
             public override void FromStream()
             {
                 _block_id = _reader.ReadTaggedId(1);
+                var items = new List<CrdtSequenceItem<RmTextValue>>();
                 using (TaggedBinaryReader subBlock = _reader.GetSubBlockAsBinaryReader(2))
                 {
                     //Text items
                     using (TaggedBinaryReader secondSubBlock = subBlock.GetSubBlockAsBinaryReader(1))
+                    using (TaggedBinaryReader thirdSubBlock = secondSubBlock.GetSubBlockAsBinaryReader(1))
                     {
-                        using (TaggedBinaryReader thirdSubBlock = secondSubBlock.GetSubBlockAsBinaryReader(1))
+                        int num_subblocks = thirdSubBlock.ReadVarUint();
+                        for (int i = 0; i < num_subblocks; i++)
                         {
-                            int num_subblocks = thirdSubBlock.ReadVarUint();
-                            for (int i = 0; i < num_subblocks; i++)
-                            {
-                                _value.items.Add(TextItemFromStream(thirdSubBlock));
-                            }
+                            items.Add(TextItemFromStream(thirdSubBlock));
                         }
                     }
-
                     //Formatting
                     using (TaggedBinaryReader secondSubBlock = subBlock.GetSubBlockAsBinaryReader(2))
+                    using (TaggedBinaryReader thirdSubBlock = secondSubBlock.GetSubBlockAsBinaryReader(1))
                     {
-                        using (TaggedBinaryReader thirdSubBlock = secondSubBlock.GetSubBlockAsBinaryReader(1))
+                        int num_subblocks = thirdSubBlock.ReadVarUint();
+                        for (int i = 0; i < num_subblocks; i++)
                         {
-                            int num_subblocks = thirdSubBlock.ReadVarUint();
-                            for (int i = 0; i < num_subblocks; i++)
-                            {
-                                (CrdtId id, LwwValue<ParagraphStyle> style) = TextFormatFromStream(thirdSubBlock);
-                                _value.styles.Add(id, style);
-                            }
+                            (CrdtId id, LwwValue<ParagraphStyle> style) = TextFormatFromStream(thirdSubBlock);
+                            _value.styles[id] = style;
                         }
                     }
                 }
+                _value.items = new CrdtSequence<RmTextValue>(items);
 
-                //Last section
+                // Text block position, same coordinate space as strokes (x relative to page centre)
                 using (TaggedBinaryReader subBlock = _reader.GetSubBlockAsBinaryReader(3))
                 {
-                    // "pos_x" and "pos_y" from ddvk? Gives negative number -- possibly could
-                    // be bounding box?
                     _value.pos_x = subBlock.ReadDouble();
                     _value.pos_y = subBlock.ReadDouble();
                 }
-
                 _value.width = _reader.ReadTaggedSingle(4);
             }
 
-            private CrdtSequenceItem<String> TextItemFromStream(TaggedBinaryReader reader)
+            private CrdtSequenceItem<RmTextValue> TextItemFromStream(TaggedBinaryReader reader)
             {
-                CrdtSequenceItem<String> text = new CrdtSequenceItem<string>();
-
+                var text = new CrdtSequenceItem<RmTextValue>();
                 using (TaggedBinaryReader subBlock = reader.GetSubBlockAsBinaryReader(0))
                 {
                     text.item_id = subBlock.ReadTaggedId(2);
                     text.left_id = subBlock.ReadTaggedId(3);
                     text.right_id = subBlock.ReadTaggedId(4);
                     text.deleted_length = subBlock.ReadTaggedUInt32(5);
+                    text.value = new RmTextValue();
 
-                    if (_reader.HasSubblock(6))
+                    if (subBlock.HasSubblock(6))
                     {
                         (String subBlockText, int subBlockFormat) = subBlock.ReadStringWithFormat(6);
-
-                        //It seems that formats are stored on empty strings, so it's one or the other
+                        // Formats are stored on empty strings, so it's one or the other
                         if (subBlockFormat > -1)
                         {
-                            if (subBlockText.Length > 0)
-                            {
-                                text.value = subBlockFormat.ToString();
-                            }
-                            else
-                            {
-                                text.value = subBlockText;
-                            }
+                            text.value.Format = subBlockFormat;
+                        }
+                        else
+                        {
+                            text.value.Text = subBlockText;
                         }
                     }
-                    else
-                    {
-                        text.value = "";
-                    }
                 }
-
                 return text;
             }
 
@@ -796,30 +917,14 @@ namespace RemarkableSync.document.v6
             {
                 //These are character ids, but not with an initial tag like other ids have.
                 CrdtId char_id = reader.ReadId();
-
-                /**
-                 * This seems to be the item ID for this format data ? It doesn't appear
-                 * elsewhere in the file. Sometimes coincides with a character id but I don't
-                 * think it is referring to it.
-                 */
                 CrdtId timestamp = reader.ReadTaggedId(1);
-
                 using (TaggedBinaryReader subBlock = reader.GetSubBlockAsBinaryReader(2))
                 {
-                    //XXX not sure what this is format? (should be 17)
-                    int c = subBlock.ReadByte();
+                    int c = subBlock.ReadByte(); // always 17
                     int format_code = subBlock.ReadByte();
-                    ParagraphStyle format_type;
-                    try
-                    {
-                        format_type = (ParagraphStyle)format_code;
-
-                    }
-                    catch (Exception ex)
-                    {
-                        format_type = ParagraphStyle.PLAIN; //fallback
-                    }
-
+                    ParagraphStyle format_type = Enum.IsDefined(typeof(ParagraphStyle), format_code)
+                        ? (ParagraphStyle)format_code
+                        : ParagraphStyle.PLAIN;
                     return (char_id, new LwwValue<ParagraphStyle>(timestamp, format_type));
                 }
             }

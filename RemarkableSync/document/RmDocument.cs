@@ -90,6 +90,18 @@ namespace RemarkableSync
             return images;
         }
 
+        /** Handwriting on a page as vector strokes, for native OneNote ink. */
+        public PageInk GetPageInk(int pageNumber)
+        {
+            return GetPageAsBinary(pageNumber).GetInk();
+        }
+
+        /** Typed text on a page, or null if the page has none. */
+        public PageText GetPageTypedText(int pageNumber)
+        {
+            return GetPageAsBinary(pageNumber).GetTypedText();
+        }
+
         public HwrRequestBundle GetPageAsMyScriptHwrRequestBundle(int pageNumber, string language)
         {
             HwrRequest request = new HwrRequest();

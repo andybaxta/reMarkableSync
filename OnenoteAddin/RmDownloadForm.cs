@@ -20,6 +20,7 @@ namespace RemarkableSync.OnenoteAddin
             Text = 0,
             Graphics,
             Both,
+            Ink,
             Unknown
         }
 
@@ -100,6 +101,7 @@ namespace RemarkableSync.OnenoteAddin
 
         private static string _graphicWidthSettingName = "GraphicWidth";
         private static string _languageSettingName = "RecognitionLanguage";
+        private static string _importModeSettingName = "ImportMode";
 
         private static readonly NLog.Logger Logger = NLog.LogManager.GetCurrentClassLogger();
 
@@ -247,11 +249,22 @@ namespace RemarkableSync.OnenoteAddin
             int selectedIndex = languages.IndexOf(new LanguageChoice() { Value = language });
             if (selectedIndex == -1)
             {
-                languages.IndexOf(new LanguageChoice() { Value = "en_US" });
+                selectedIndex = languages.IndexOf(new LanguageChoice() { Value = "en_US" });
             }
 
             cboLanguage.DataSource = languages;
             cboLanguage.SelectedIndex = selectedIndex;
+
+            // import mode: native ink unless the user last picked something else
+            ImportMode mode = ImportMode.Ink;
+            if (Enum.TryParse(_configStore.GetConfig(_importModeSettingName) ?? "", out ImportMode savedMode) && savedMode != ImportMode.Unknown)
+            {
+                mode = savedMode;
+            }
+            radioBtnImportInk.Checked = mode == ImportMode.Ink;
+            radioBtnImportText.Checked = mode == ImportMode.Text;
+            radioBtnImportGraphics.Checked = mode == ImportMode.Graphics;
+            radioBtnImportBoth.Checked = mode == ImportMode.Both;
 
         }
 
@@ -273,7 +286,11 @@ namespace RemarkableSync.OnenoteAddin
             Logger.Debug($"Selected: {rmTreeNode.VisibleName} | {rmTreeNode.ID}");
 
             ImportMode mode = ImportMode.Unknown;
-            if (radioBtnImportText.Checked)
+            if (radioBtnImportInk.Checked)
+            {
+                mode = ImportMode.Ink;
+            }
+            else if (radioBtnImportText.Checked)
             {
                 mode = ImportMode.Text;
             }
@@ -316,6 +333,7 @@ namespace RemarkableSync.OnenoteAddin
             Logger.Debug($"Saving settings: zoom: {zoom}, language: {language}");
             Dictionary<string, string> configs = new Dictionary<string, string>();
             configs[_graphicWidthSettingName] = zoom.ToString();
+            configs[_importModeSettingName] = mode.ToString();
             configs[_languageSettingName] = language;
             _configStore.SetConfigs(configs);
 
@@ -399,6 +417,8 @@ namespace RemarkableSync.OnenoteAddin
                 Logger.Debug("document downloaded");
                 switch (mode)
                 {
+                    case ImportMode.Ink:
+                        return ImportContentAsInk(doc, item.VissibleName, zoom);
                     case ImportMode.Text:
                         return await ImportContentAsText(doc, item.VissibleName, language);
                     case ImportMode.Graphics:
@@ -422,7 +442,7 @@ namespace RemarkableSync.OnenoteAddin
             List<string> results = await GetHwrResultAsync(doc, language);
             if (results != null)
             {
-                UpdateOneNoteWithHwrResult(visibleName, results);
+                UpdateOneNoteWithHwrResult(visibleName, results, doc);
                 lblInfo.Text = $"Imported {visibleName} successfully.";
                 Task.Run(() =>
                 {
@@ -456,14 +476,62 @@ namespace RemarkableSync.OnenoteAddin
             return hwrResults.Select(result => result.Item2).ToList();
         }
 
-        private void UpdateOneNoteWithHwrResult(string name, List<string> result)
+        private void UpdateOneNoteWithHwrResult(string name, List<string> result, RmDocument doc)
         {
             OneNoteHelper oneNoteHelper = new OneNoteHelper(_application);
             string currentSectionId = oneNoteHelper.GetCurrentSectionId();
             string newPageId = oneNoteHelper.CreatePage(currentSectionId, name);
-            foreach (string content in result)
+            for (int i = 0; i < result.Count; i++)
             {
-                oneNoteHelper.AddPageContent(newPageId, content);
+                oneNoteHelper.AddPageContent(newPageId, result[i]);
+                oneNoteHelper.AppendTypedText(newPageId, GetTypedTextSafe(doc, i));
+            }
+        }
+
+        /**
+         * Native OneNote ink: strokes stay editable ink, OneNote does its own handwriting
+         * search and Ink to Text, and nothing is sent to an external service.
+         */
+        private bool ImportContentAsInk(RmDocument doc, string visibleName, double zoom)
+        {
+            lblInfo.Text = $"Importing {visibleName} as OneNote ink...";
+            OneNoteHelper oneNoteHelper = new OneNoteHelper(_application);
+            string currentSectionId = oneNoteHelper.GetCurrentSectionId();
+            string newPageId = oneNoteHelper.CreatePage(currentSectionId, visibleName);
+
+            int fallbackPages = 0;
+            for (int i = 0; i < doc.PageCount; i++)
+            {
+                int pageIndex = i;
+                lblInfo.Text = $"Importing {visibleName} as OneNote ink... page {i + 1} of {doc.PageCount}";
+                PageInk ink = doc.GetPageInk(pageIndex);
+                PageText text = GetTypedTextSafe(doc, pageIndex);
+                if (!oneNoteHelper.AppendPageInk(newPageId, ink, text, zoom, () => doc.GetPageAsImage(pageIndex)))
+                {
+                    fallbackPages++;
+                }
+            }
+
+            lblInfo.Text = fallbackPages == 0
+                ? $"Imported {visibleName} successfully."
+                : $"Imported {visibleName}; {fallbackPages} page(s) were added as images because OneNote rejected the ink.";
+            Task.Run(() =>
+            {
+                Thread.Sleep(fallbackPages == 0 ? 500 : 2500);
+            }).Wait();
+            return true;
+        }
+
+        private static PageText GetTypedTextSafe(RmDocument doc, int pageIndex)
+        {
+            try
+            {
+                return doc.GetPageTypedText(pageIndex);
+            }
+            catch (Exception err)
+            {
+                Logger.Error($"Reading typed text on page {pageIndex} failed: {err.Message}");
+                return null;
             }
         }
 
@@ -474,7 +542,14 @@ namespace RemarkableSync.OnenoteAddin
             string currentSectionId = oneNoteHelper.GetCurrentSectionId();
             string newPageId = oneNoteHelper.CreatePage(currentSectionId, visibleName);
 
-            oneNoteHelper.AppendPageImages(newPageId, doc.GetPagesAsImage(), zoom);
+            for (int i = 0; i < doc.PageCount; i++)
+            {
+                oneNoteHelper.AppendTypedText(newPageId, GetTypedTextSafe(doc, i));
+                using (Bitmap image = doc.GetPageAsImage(i))
+                {
+                    oneNoteHelper.AppendPageImage(newPageId, image, zoom);
+                }
+            }
 
             lblInfo.Text = $"Imported {visibleName} successfully.";
             Task.Run(() =>
@@ -504,7 +579,7 @@ namespace RemarkableSync.OnenoteAddin
                 result.Add(Tuple.Create(textResults[i], pageImages[i]));
             }
 
-            UpdateOneNoteWithHwrResultAndGraphics(visibleName, result, zoom);
+            UpdateOneNoteWithHwrResultAndGraphics(visibleName, result, zoom, doc);
 
             lblInfo.Text = $"Imported {visibleName} as both text and graphics successful.";
             Task.Run(() =>
@@ -515,15 +590,16 @@ namespace RemarkableSync.OnenoteAddin
             return true;
         }
 
-        private void UpdateOneNoteWithHwrResultAndGraphics(string name, List<Tuple<string, Bitmap>> result, double zoom)
+        private void UpdateOneNoteWithHwrResultAndGraphics(string name, List<Tuple<string, Bitmap>> result, double zoom, RmDocument doc)
         {
             OneNoteHelper oneNoteHelper = new OneNoteHelper(_application);
             string currentSectionId = oneNoteHelper.GetCurrentSectionId();
             string newPageId = oneNoteHelper.CreatePage(currentSectionId, name);
-            foreach (var pageResult in result)
+            for (int i = 0; i < result.Count; i++)
             {
-                oneNoteHelper.AddPageContent(newPageId, pageResult.Item1);
-                oneNoteHelper.AppendPageImage(newPageId, pageResult.Item2, zoom);
+                oneNoteHelper.AddPageContent(newPageId, result[i].Item1);
+                oneNoteHelper.AppendTypedText(newPageId, GetTypedTextSafe(doc, i));
+                oneNoteHelper.AppendPageImage(newPageId, result[i].Item2, zoom);
             }
         }
 

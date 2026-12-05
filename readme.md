@@ -1,6 +1,23 @@
 # reMarkable OneNote Addin
 This is a OneNote AddIn for importing digitized notes from the reMarkable tablet.
 
+## Fork changes (December 2026)
+This fork brings the add-in back to working order against the current reMarkable cloud and adds a native-ink import. See [CHANGELOG.md](CHANGELOG.md) for detail.
+
+* **Cloud sync works again.** reMarkable retired the signed-URL download API and moved to schema v4 index files; the add-in now uses the current `sync/v4/root` and `sync/v3/files` endpoints (as used by [ddvk/rmapi](https://github.com/ddvk/rmapi)).
+* **New default import mode: "OneNote ink + typed text".** Handwriting arrives as real OneNote ink (not a picture), at its original position, colour and thickness, with typed text placed where it sits on the page. No MyScript account is needed for this mode and nothing is sent to an external recognition service.
+* **Typed text is imported** (Type Folio / on-screen keyboard): headings, bold lines, bullets, nested bullets, checkboxes and inline bold/italic. It is added in every import mode.
+* **MyScript text mode is still available** ("Handwriting as text (MyScript)" and "MyScript text + image"), unchanged apart from now also bringing across typed text.
+* Newer pen colours and the shader tool, hidden layers, and several parser fixes for the v6 file format (see changelog).
+
+### Turning imported ink into text in OneNote
+Imported strokes arrive as a drawing. To convert them: select the ink, right-click, choose **Treat Selected Ink As > Handwriting**, then use **Draw > Ink to Text**. OneNote's handwriting search works on the ink once it is treated as handwriting.
+
+If OneNote ever refuses the ink for a page, that page is added as an image instead and the import message tells you how many pages fell back.
+
+### Building
+Open `RemarkableSync.sln` in Visual Studio 2022 with the ".NET desktop development" workload (.NET Framework 4.8). The installer project additionally needs the *Microsoft Visual Studio Installer Projects 2022* extension. Build the solution for x64 (or x86 to match a 32-bit OneNote), then build `OnenoteAddinSetup` to produce the installer.
+
 ## Beta version 4.0
 Updated the original version to support the new reMarkable file format.
 Decoding the new format was based on the work of [Rick Lupton](https://github.com/ricklupton/rmscene).

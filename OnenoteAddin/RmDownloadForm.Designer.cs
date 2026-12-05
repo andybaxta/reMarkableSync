@@ -45,6 +45,7 @@ namespace RemarkableSync.OnenoteAddin
             this.radioBtnImportBoth = new System.Windows.Forms.RadioButton();
             this.radioBtnImportGraphics = new System.Windows.Forms.RadioButton();
             this.radioBtnImportText = new System.Windows.Forms.RadioButton();
+            this.radioBtnImportInk = new System.Windows.Forms.RadioButton();
             this.tableLayoutPanel.SuspendLayout();
             this.tableLayoutGraphicWidth.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.numericGraphicWidth)).BeginInit();
@@ -135,6 +136,7 @@ namespace RemarkableSync.OnenoteAddin
             this.groupBoxImportOptions.Controls.Add(this.radioBtnImportBoth);
             this.groupBoxImportOptions.Controls.Add(this.radioBtnImportGraphics);
             this.groupBoxImportOptions.Controls.Add(this.radioBtnImportText);
+            this.groupBoxImportOptions.Controls.Add(this.radioBtnImportInk);
             resources.ApplyResources(this.groupBoxImportOptions, "groupBoxImportOptions");
             this.groupBoxImportOptions.Name = "groupBoxImportOptions";
             this.groupBoxImportOptions.TabStop = false;
@@ -154,10 +156,21 @@ namespace RemarkableSync.OnenoteAddin
             // radioBtnImportText
             // 
             resources.ApplyResources(this.radioBtnImportText, "radioBtnImportText");
-            this.radioBtnImportText.Checked = true;
             this.radioBtnImportText.Name = "radioBtnImportText";
             this.radioBtnImportText.TabStop = true;
             this.radioBtnImportText.UseVisualStyleBackColor = true;
+            // 
+            // radioBtnImportInk
+            // 
+            this.radioBtnImportInk.AutoSize = true;
+            this.radioBtnImportInk.Checked = true;
+            this.radioBtnImportInk.Location = new System.Drawing.Point(9, 26);
+            this.radioBtnImportInk.Margin = new System.Windows.Forms.Padding(4, 4, 4, 4);
+            this.radioBtnImportInk.Name = "radioBtnImportInk";
+            this.radioBtnImportInk.TabIndex = 0;
+            this.radioBtnImportInk.TabStop = true;
+            this.radioBtnImportInk.Text = "OneNote ink + typed text (recommended)";
+            this.radioBtnImportInk.UseVisualStyleBackColor = true;
             // 
             // RmDownloadForm
             // 
@@ -192,6 +205,7 @@ namespace RemarkableSync.OnenoteAddin
         private System.Windows.Forms.RadioButton radioBtnImportBoth;
         private System.Windows.Forms.RadioButton radioBtnImportGraphics;
         private System.Windows.Forms.RadioButton radioBtnImportText;
+        private System.Windows.Forms.RadioButton radioBtnImportInk;
         private System.Windows.Forms.Label labelLanguage;
         private System.Windows.Forms.ComboBox cboLanguage;
     }
